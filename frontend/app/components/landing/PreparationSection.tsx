@@ -59,8 +59,8 @@ export function PreparationSection() {
               ))}
             </ul>
             <p className="mt-auto pt-6 text-sm leading-6 text-amber-900/80">
-              Si aparece «La señal no fue estable», pulsa <strong>Repetir</strong> y revisa la luz y tu postura antes de
-              volver a intentarlo.
+              Si aparece «La señal no fue estable», se debe pulsar <strong>Repetir</strong> y revisar la luz y la postura
+              antes de volver a intentarlo.
             </p>
           </aside>
         </div>

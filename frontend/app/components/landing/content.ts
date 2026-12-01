@@ -9,7 +9,7 @@ export type LandingFooterGroup = {
 };
 
 export const landingNavItems: LandingNavItem[] = [
-  { label: "Prepárate", href: "#preparacion" },
+  { label: "Preparación", href: "#preparacion" },
   { label: "Qué hace", href: "#que-hace" },
   { label: "Cómo funciona", href: "#como-funciona" },
   { label: "Privacidad", href: "#privacidad" },
@@ -18,18 +18,18 @@ export const landingNavItems: LandingNavItem[] = [
 
 export const hero = {
   eyebrow: "Aula virtual para investigación educativa",
-  title: "Cursos en línea que observan, con tu permiso, si tu mirada sigue la clase",
+  title: "Aula virtual que registra, con consentimiento del estudiante, si su mirada sigue la clase",
   subtitle:
-    "En AtenDynex tomas lecturas, videos y evaluaciones como en cualquier aula virtual. Mientras tanto, tu cámara web registra cada 5 segundos si tu rostro y tu mirada están orientados hacia la pantalla, y cómo cambia eso durante la clase: cuánto se mantiene, cuándo se desvía y cuánto tarda en volver. Es conducta visible, no lo que piensas; por eso la revisan personas. Las imágenes no se guardan ni se envían.",
+    "AtenDynex es un aula virtual en la que el estudiante realiza lecturas, videos y evaluaciones como en cualquier curso en línea. Durante la sesión, y solo con su consentimiento, la cámara web registra cada 5 segundos si el rostro y la mirada están orientados hacia la pantalla. Con esos registros se analiza cómo cambia la orientación a lo largo de la clase: cuánto se mantiene, cuándo se desvía y cuánto tarda en volver. Se trata de conducta visible, no de lo que el estudiante piensa; por eso los resultados los revisan docentes y observadores. Las imágenes se procesan en el propio equipo: no se guardan ni se envían.",
   primaryCta: "Ingresar a la plataforma",
-  secondaryCta: "Prepárate para tu sesión",
+  secondaryCta: "Preparación de la sesión",
   primaryHref: "/login",
   secondaryHref: "#preparacion",
   tertiaryCta: "Evaluación institucional y documentación técnica",
   tertiaryHref: "/documentacion",
   facts: [
     { title: "Qué es", text: "Un aula virtual con lecturas, videos y evaluaciones." },
-    { title: "Qué registra", text: "Si tu rostro y tu mirada están hacia la pantalla, cada 5 segundos." },
+    { title: "Qué registra", text: "Si el rostro y la mirada del estudiante están orientados hacia la pantalla, cada 5 segundos." },
     { title: "Para qué", text: "Investigar qué tan estable es esa orientación durante una clase." },
   ],
 } as const;
@@ -128,21 +128,21 @@ export const privacy = {
 } as const;
 
 export const preparation = {
-  eyebrow: "Antes de tu sesión",
-  title: "Prepárate en 2 minutos para que la calibración funcione a la primera",
+  eyebrow: "Antes de la sesión",
+  title: "Preparación de 2 minutos para que la calibración funcione al primer intento",
   subtitle:
-    "La calibración ocular compara tu mirada al centro, a la izquierda y a la derecha. Si la luz o la postura cambian, la señal no es estable y tendrás que repetirla.",
+    "La calibración ocular compara la mirada del estudiante al centro, a la izquierda y a la derecha. Si la luz o la postura cambian, la señal no es estable y la calibración debe repetirse.",
   steps: [
-    { title: "Luz de frente", description: "Siéntate con la luz frente a ti o de lado. Evita ventanas o lámparas detrás de tu cabeza." },
-    { title: "Rostro centrado", description: "Ubica tu cara en el centro de la cámara, a unos 50–70 cm de la pantalla." },
-    { title: "Cámara libre", description: "Cierra Zoom, Meet u otras apps que usen la cámara y acepta el permiso del navegador." },
-    { title: "Navegador recomendado", description: "Usa Chrome o Edge actualizados, en pantalla completa y con buena conexión." },
-    { title: "Solo los ojos", description: "Durante la calibración mantén la cabeza quieta y mueve únicamente los ojos hasta el punto." },
-    { title: "Vuelve al centro", description: "En el paso final mira el punto central igual que al inicio, sin acercarte ni girar." },
+    { title: "Luz de frente", description: "La luz debe llegar de frente o de lado. Conviene evitar ventanas o lámparas detrás de la cabeza." },
+    { title: "Rostro centrado", description: "El rostro debe quedar en el centro de la cámara, a unos 50–70 cm de la pantalla." },
+    { title: "Cámara libre", description: "Se deben cerrar Zoom, Meet u otras aplicaciones que usen la cámara y aceptar el permiso del navegador." },
+    { title: "Navegador recomendado", description: "Se recomienda Chrome o Edge actualizados, en pantalla completa y con buena conexión." },
+    { title: "Solo los ojos", description: "Durante la calibración la cabeza permanece quieta y solo los ojos se mueven hacia el punto." },
+    { title: "Regreso al centro", description: "En el paso final se mira el punto central igual que al inicio, sin acercarse ni girar." },
   ],
-  avoidTitle: "Evita",
+  avoidTitle: "Se debe evitar",
   avoid: [
-    "Moverte o acomodarte entre los pasos de la calibración.",
+    "Moverse o acomodarse entre los pasos de la calibración.",
     "Mirar a los lados girando la cabeza en lugar de los ojos.",
     "Lentes con reflejo fuerte o una gorra que tape los ojos.",
   ],
@@ -154,7 +154,7 @@ export const roles = {
   cards: [
     {
       title: "Estudiante",
-      task: "Aceptas el consentimiento, calibras la cámara y sigues las lecturas, videos y la evaluación del curso.",
+      task: "Acepta el consentimiento, calibra la cámara y sigue las lecturas, los videos y la evaluación del curso.",
       bullets: [
         "Accede a cursos, materiales y evaluaciones.",
         "Controla el inicio de la cámara mediante el flujo autorizado.",
@@ -163,7 +163,7 @@ export const roles = {
     },
     {
       title: "Docente",
-      task: "Organizas el curso y programas las ventanas de observación de cada puesto del aula.",
+      task: "Organiza el curso y programa las ventanas de observación de cada puesto del aula.",
       bullets: [
         "Gestiona cursos, materiales y evaluaciones.",
         "Consulta calificaciones y progreso académico.",
@@ -172,7 +172,7 @@ export const roles = {
     },
     {
       title: "Observador",
-      task: "Miras al estudiante asignado durante 5 segundos y registras lo que ves con una sola selección.",
+      task: "Observa al estudiante asignado durante 5 segundos y registra lo que ve con una sola selección.",
       bullets: [
         "Registra conducta visible durante ventanas sincronizadas.",
         "Trabaja sin consultar predicciones del modelo.",
@@ -181,7 +181,7 @@ export const roles = {
     },
     {
       title: "Investigador",
-      task: "Revisas resultados agregados y seudonimizados para contrastar el modelo con las anotaciones.",
+      task: "Revisa resultados agregados y seudonimizados para contrastar el modelo con las anotaciones.",
       bullets: [
         "Consulta evidencia pseudonimizada y autorizada.",
         "Contrasta inferencias con anotaciones humanas.",
@@ -202,7 +202,7 @@ export const requirements = {
     "Recursos suficientes para cargar y ejecutar el procesamiento local.",
     "Conectividad con AtenDynex para persistir eventos derivados autorizados.",
   ],
-  note: "Si necesitas más detalles técnicos, consulta la documentación.",
+  note: "Los detalles técnicos adicionales están en la documentación.",
   href: "/documentacion",
 } as const;
 
@@ -241,14 +241,14 @@ export const docs = {
 } as const;
 
 export const finalCta = {
-  title: "¿Listo para tu sesión?",
+  title: "Acceso para participantes",
   participantDescription:
-    "Ingresa con la cuenta que te asignó tu docente. Si es tu primera vez, revisa antes la guía de preparación.",
+    "El participante ingresa con la cuenta asignada por su docente. Antes de la primera sesión conviene revisar la guía de preparación.",
   participantButton: "Ingresar a la plataforma",
   participantHref: "/login",
-  institutionalTitle: "¿Quieres evaluar AtenDynex en tu institución?",
+  institutionalTitle: "Evaluación de AtenDynex en una institución",
   description:
-    "Consulta los requisitos técnicos y metodológicos para planificar una evaluación controlada de la herramienta con tu institución o equipo de investigación.",
+    "Los requisitos técnicos y metodológicos permiten planificar una evaluación controlada de la herramienta con una institución o un equipo de investigación.",
   button: "Solicitar evaluación institucional",
   href: "/documentacion",
   note: "Evaluación sujeta a disponibilidad, protocolo aplicable y autorización institucional",

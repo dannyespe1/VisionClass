@@ -37,7 +37,7 @@ function ProductMockup() {
         <div className="p-5 sm:p-6">
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
-              <span className="text-[0.62rem] font-bold uppercase tracking-[0.16em] text-aten-text-muted">Lo que ves tú</span>
+              <span className="text-[0.62rem] font-bold uppercase tracking-[0.16em] text-aten-text-muted">Lo que ve el estudiante</span>
               <p className="truncate text-sm font-semibold text-aten-text sm:text-base">Lección 2 · Video de la clase</p>
             </div>
             <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-[0.68rem] font-semibold text-emerald-700 ring-1 ring-emerald-200">
@@ -81,7 +81,7 @@ function ProductMockup() {
         </span>
         <span className="text-xs leading-tight">
           <strong className="block text-aten-text">{heroVisual.reviewTitle}</strong>
-          <span className="text-aten-text-muted">Personas revisan el registro</span>
+          <span className="text-aten-text-muted">A cargo de docentes y observadores</span>
         </span>
       </div>
     </div>

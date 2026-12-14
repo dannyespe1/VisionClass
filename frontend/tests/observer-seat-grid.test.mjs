@@ -11,6 +11,7 @@ import {
   sanitizeObservedSeatCodes,
   seatRowLabel,
 } from "../app/lib/seat-grid.mjs";
+import { getRoundParticipants, reconcileRoundEntries, sanitizeRoundEntries } from "../app/lib/observation-round.mjs";
 
 const observerPanelSource = readFileSync(
   new URL("../app/components/ObserverPanel.tsx", import.meta.url),
@@ -58,9 +59,39 @@ test("registra cada puesto observado una sola vez sin aceptar valores ajenos a l
 });
 
 test("marca el progreso local solo en el panel docente y permite iniciar otra ronda", () => {
-  assert.match(observerPanelSource, /if \(allowScheduling && active\?\.location_code\)/);
+  assert.match(observerPanelSource, /if \(allowScheduling && roundEntry\)/);
   assert.match(observerPanelSource, /Anotación docente registrada/);
   assert.match(observerPanelSource, /Iniciar nueva ronda/);
   assert.match(observerPanelSource, /bg-success\/15 text-foreground/);
   assert.doesNotMatch(observerPanelSource, /peer_category|category.*observedSeat/);
+});
+
+test("oculta estudiantes con anotación confirmada solo en su curso y durante su ronda", () => {
+  const entries = sanitizeRoundEntries([
+    { assignmentId: "a", participantId: 10, courseId: "1", completed: false },
+    { assignmentId: "b", participantId: 11, courseId: "1", completed: false },
+    { assignmentId: "c", participantId: 12, courseId: "2", completed: true },
+    { assignmentId: "bad", participantId: "10", courseId: "1", completed: true },
+  ]);
+  const statuses = [
+    { assignment_id: "a", status: "submitted" },
+    { assignment_id: "b", status: "ready" },
+  ];
+  const stored = reconcileRoundEntries(entries, statuses);
+  assert.deepEqual(getRoundParticipants(stored, "1", statuses), { completed: new Set([10]), pending: new Set([11]) });
+  assert.deepEqual(getRoundParticipants(stored, "2", []), { completed: new Set([12]), pending: new Set() });
+  assert.deepEqual(getRoundParticipants(stored, "1", []).completed, new Set([10]));
+
+  const newRound = stored.filter((entry) => entry.courseId !== "1");
+  assert.deepEqual(getRoundParticipants(newRound, "1", []).completed, new Set());
+  assert.deepEqual(getRoundParticipants(newRound, "2", []).completed, new Set([12]));
+});
+
+test("una ventana sin anotación se puede volver a programar cuando expira", () => {
+  const entry = { assignmentId: "a", participantId: 10, courseId: "1", completed: false };
+  for (const status of ["expired", "consent_unavailable"]) {
+    const statuses = [{ assignment_id: "a", status }];
+    assert.deepEqual(reconcileRoundEntries([entry], statuses), []);
+    assert.deepEqual(getRoundParticipants([entry], "1", statuses), { completed: new Set(), pending: new Set() });
+  }
 });

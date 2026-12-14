@@ -5,6 +5,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import { apiFetch } from "../lib/api";
 import {
+  getRoundParticipants,
+  reconcileRoundEntries,
+  sanitizeRoundEntries,
+  type RoundEntry,
+} from "../lib/observation-round.mjs";
+import {
   MAX_SEAT_COLUMNS,
   MAX_SEAT_ROWS,
   addObservedSeatCode,
@@ -47,9 +53,21 @@ type SeatLayout = { rows: number; columns: number };
 const layoutStorageKey = (courseId: string) => `atendynex.observer-seat-layout.${courseId}`;
 const progressStorageKey = (courseId: string) => `atendynex.observer-seat-progress.${courseId}`;
 
+function roundStorageKey(token: string | null) {
+  try {
+    const payload = token?.split(".")[1];
+    if (!payload) return null;
+    const { user_id: userId } = JSON.parse(atob(payload.replace(/-/g, "+").replace(/_/g, "/")));
+    return /^\d+$/.test(String(userId)) ? `atendynex.observer-round.${userId}` : null;
+  } catch {
+    return null;
+  }
+}
+
 export function ObserverPanel({ allowScheduling = false }: { allowScheduling?: boolean }) {
   const { token } = useAuth();
   const [assignments, setAssignments] = useState<Assignment[]>([]);
+  const [hasLoadedAssignments, setHasLoadedAssignments] = useState(false);
   const [courses, setCourses] = useState<Course[]>([]);
   const [courseId, setCourseId] = useState("");
   const [options, setOptions] = useState<ScheduleOptions | null>(null);
@@ -60,22 +78,64 @@ export function ObserverPanel({ allowScheduling = false }: { allowScheduling?: b
   const [columnCount, setColumnCount] = useState("");
   const [seatLayout, setSeatLayout] = useState<SeatLayout | null>(null);
   const [observedSeatCodes, setObservedSeatCodes] = useState<string[]>([]);
+  const [roundEntries, setRoundEntries] = useState<RoundEntry[]>([]);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [clock, setClock] = useState(() => Date.now());
   const serverOffsetMsRef = useRef(0);
+  const roundEntriesRef = useRef<RoundEntry[]>([]);
+  const requestInProgress = useRef(false);
+  const assignmentLoadVersion = useRef(0);
+  const appliedAssignmentVersion = useRef(0);
+  const storageKey = useMemo(() => allowScheduling ? roundStorageKey(token) : null, [allowScheduling, token]);
+  const invalidateAssignmentLoads = useCallback(() => {
+    appliedAssignmentVersion.current = ++assignmentLoadVersion.current;
+  }, []);
+
+  useEffect(() => {
+    let entries: RoundEntry[] = [];
+    try {
+      const saved = storageKey ? window.sessionStorage.getItem(storageKey) : null;
+      if (saved) entries = sanitizeRoundEntries(JSON.parse(saved));
+    } catch {
+      // El panel también puede llevar la ronda en memoria.
+    }
+    roundEntriesRef.current = entries;
+    setRoundEntries(entries);
+  }, [storageKey]);
+
+  const saveRoundEntries = useCallback((entries: RoundEntry[]) => {
+    roundEntriesRef.current = entries;
+    setRoundEntries(entries);
+    try {
+      if (storageKey) window.sessionStorage.setItem(storageKey, JSON.stringify(entries));
+    } catch {
+      // La ronda sigue disponible mientras este panel esté abierto.
+    }
+  }, [storageKey]);
 
   const loadAssignments = useCallback(async () => {
     if (!token) return;
+    const loadVersion = ++assignmentLoadVersion.current;
     try {
       const data = await apiFetch<{ server_now: string; assignments: Assignment[] }>("/api/observer-assignments/", {}, token);
+      if (loadVersion < appliedAssignmentVersion.current) return;
+      appliedAssignmentVersion.current = loadVersion;
       serverOffsetMsRef.current = new Date(data.server_now).getTime() - Date.now();
       setAssignments(data.assignments);
+      setHasLoadedAssignments(true);
+      if (allowScheduling) {
+        const entries = roundEntriesRef.current;
+        const reconciled = reconcileRoundEntries(entries, data.assignments);
+        if (reconciled.length !== entries.length || reconciled.some((entry, index) => entry !== entries[index])) {
+          saveRoundEntries(reconciled);
+        }
+      }
     } catch {
-      setError("No fue posible cargar las asignaciones de observación.");
+      if (loadVersion === assignmentLoadVersion.current) setError("No fue posible cargar las asignaciones de observación.");
     }
-  }, [token]);
+  }, [allowScheduling, saveRoundEntries, token]);
 
   useEffect(() => {
     if (!token) return;
@@ -83,10 +143,11 @@ export function ObserverPanel({ allowScheduling = false }: { allowScheduling?: b
     const poll = window.setInterval(() => void loadAssignments(), 3000);
     const timer = window.setInterval(() => setClock(Date.now() + serverOffsetMsRef.current), 250);
     return () => {
+      invalidateAssignmentLoads();
       window.clearInterval(poll);
       window.clearInterval(timer);
     };
-  }, [token, loadAssignments]);
+  }, [token, loadAssignments, invalidateAssignmentLoads]);
 
   useEffect(() => {
     if (!allowScheduling || !token) return;
@@ -101,14 +162,19 @@ export function ObserverPanel({ allowScheduling = false }: { allowScheduling?: b
       return;
     }
     setError("");
+    let cancelled = false;
     void apiFetch<ScheduleOptions>(`/api/observer-schedules/?course_id=${encodeURIComponent(courseId)}`, {}, token)
       .then((value) => {
+        if (cancelled) return;
         setOptions(value);
         setParticipantId("");
         setObserverId("");
         setLocationCode("");
       })
-      .catch(() => setError("No fue posible preparar la lista de observación para este curso."));
+      .catch(() => {
+        if (!cancelled) setError("No fue posible preparar la lista de observación para este curso.");
+      });
+    return () => { cancelled = true; };
   }, [allowScheduling, courseId, token]);
 
   useEffect(() => {
@@ -172,16 +238,28 @@ export function ObserverPanel({ allowScheduling = false }: { allowScheduling?: b
     [seatLayout],
   );
   const observedSeats = useMemo(() => new Set(observedSeatCodes), [observedSeatCodes]);
+  const { completed, pending } = useMemo(
+    () => getRoundParticipants(roundEntries, courseId, assignments),
+    [roundEntries, courseId, assignments],
+  );
+  const remainingParticipants = options?.participants.filter((item) => !completed.has(item.id)) ?? [];
+  const selectedParticipant = remainingParticipants.find((item) => String(item.id) === participantId);
+  const canSchedule = hasLoadedAssignments
+    && selectedParticipant?.active_session
+    && selectedParticipant.consent_ready
+    && !pending.has(selectedParticipant.id)
+    && !!observerId
+    && /^[A-Z0-9-]{2,16}$/.test(locationCode);
   const visibleObservedCount = useMemo(
     () => seats.filter((seat) => observedSeats.has(seat.code)).length,
     [observedSeats, seats],
   );
 
-  const persistObservedSeats = (codes: string[]) => {
+  const persistObservedSeats = (codes: string[], observedCourseId = courseId) => {
     const sanitized = sanitizeObservedSeatCodes(codes);
-    setObservedSeatCodes(sanitized);
+    if (observedCourseId === courseId) setObservedSeatCodes(sanitized);
     try {
-      window.localStorage.setItem(progressStorageKey(courseId), JSON.stringify(sanitized));
+      window.localStorage.setItem(progressStorageKey(observedCourseId), JSON.stringify(sanitized));
     } catch {
       // El progreso visual continúa disponible durante esta sesión del navegador.
     }
@@ -209,17 +287,21 @@ export function ObserverPanel({ allowScheduling = false }: { allowScheduling?: b
   };
 
   const resetObservationRound = () => {
+    if (requestInProgress.current || pending.size > 0) return;
     setLocationCode("");
+    setParticipantId("");
+    saveRoundEntries(roundEntriesRef.current.filter((entry) => entry.courseId !== courseId));
     persistObservedSeats([]);
     setError("");
-    setNotice("Nueva ronda iniciada. Las anotaciones guardadas no se modificaron; solo se reinició el progreso visual de los puestos.");
+    setNotice("Nueva ronda iniciada. Los estudiantes vuelven a aparecer en la lista.");
   };
 
   const schedule = async () => {
-    if (!token || !courseId || !participantId || !observerId || !/^[A-Z0-9-]{2,16}$/.test(locationCode)) return;
+    if (!token || !courseId || !canSchedule || requestInProgress.current) return;
+    requestInProgress.current = true;
     setBusy(true); setError(""); setNotice("");
     try {
-      await apiFetch<Assignment>("/api/observer-schedules/", {
+      const assignment = await apiFetch<Assignment>("/api/observer-schedules/", {
         method: "POST",
         body: JSON.stringify({
           course_id: Number(courseId),
@@ -229,11 +311,18 @@ export function ObserverPanel({ allowScheduling = false }: { allowScheduling?: b
           request_id: crypto.randomUUID(),
         }),
       }, token);
+      saveRoundEntries([
+        ...roundEntriesRef.current.filter((entry) => entry.assignmentId !== assignment.assignment_id),
+        { assignmentId: assignment.assignment_id, courseId, participantId: Number(participantId), completed: false },
+      ]);
+      invalidateAssignmentLoads();
+      setAssignments((current) => [...current.filter((item) => item.assignment_id !== assignment.assignment_id), assignment]);
       setNotice("Ventana emparejada. Profesor y observador recibirán el mismo puesto e intervalo de 5 segundos.");
       await loadAssignments();
     } catch {
       setError("No se pudo programar la ventana. Verifica sesión, consentimiento y rol del observador.");
     } finally {
+      requestInProgress.current = false;
       setBusy(false);
     }
   };
@@ -244,7 +333,10 @@ export function ObserverPanel({ allowScheduling = false }: { allowScheduling?: b
     confidence: number;
     notesCode: string;
   }) => {
-    if (!token) return;
+    if (!token || requestInProgress.current) return;
+    requestInProgress.current = true;
+    const assignment = assignments.find((item) => item.assignment_id === value.assignmentId);
+    const roundEntry = roundEntriesRef.current.find((entry) => entry.assignmentId === value.assignmentId);
     setBusy(true); setError(""); setNotice("");
     try {
       const result = await apiFetch<{ status: string; pair_status: string }>("/api/observer-assignments/", {
@@ -256,17 +348,40 @@ export function ObserverPanel({ allowScheduling = false }: { allowScheduling?: b
           notes_code: value.notesCode,
         }),
       }, token);
+      invalidateAssignmentLoads();
+      setAssignments((current) => current.map((item) => item.assignment_id === value.assignmentId
+        ? { ...item, status: "submitted" }
+        : item));
       setNotice(result.pair_status === "complete"
         ? "Anotación registrada. El par está completo; las respuestas continúan ocultas."
         : "Anotación registrada. La respuesta del otro observador continúa oculta.");
-      if (allowScheduling && active?.location_code) {
-        persistObservedSeats(addObservedSeatCode(observedSeatCodes, active.location_code));
+      if (allowScheduling && roundEntry) {
+        saveRoundEntries(roundEntriesRef.current.map((entry) => entry.assignmentId === value.assignmentId
+          ? { ...entry, completed: true }
+          : entry));
+        if (roundEntry.courseId === courseId) {
+          if (assignment?.location_code) persistObservedSeats(addObservedSeatCode(observedSeatCodes, assignment.location_code));
+          if (Number(participantId) === roundEntry.participantId) setParticipantId("");
+          setLocationCode("");
+        } else if (assignment?.location_code) {
+          try {
+            const key = progressStorageKey(roundEntry.courseId);
+            const saved = window.localStorage.getItem(key);
+            persistObservedSeats(addObservedSeatCode(saved ? JSON.parse(saved) : [], assignment.location_code), roundEntry.courseId);
+          } catch {
+            // El estudiante sigue marcado aunque no se pueda guardar el asiento.
+          }
+        }
+      } else if (allowScheduling && assignment?.location_code && courseId) {
+        // Las ventanas programadas antes de esta versión pueden carecer de vínculo local.
+        persistObservedSeats(addObservedSeatCode(observedSeatCodes, assignment.location_code));
         setLocationCode("");
       }
       await loadAssignments();
     } catch {
       setError("No se pudo registrar la anotación. La ventana puede no haber iniciado, haber expirado o carecer de consentimiento vigente.");
     } finally {
+      requestInProgress.current = false;
       setBusy(false);
     }
   };
@@ -281,28 +396,46 @@ export function ObserverPanel({ allowScheduling = false }: { allowScheduling?: b
       {allowScheduling && <div className="space-y-4 rounded-lg border border-border bg-muted p-4">
         <div className="grid gap-3 md:grid-cols-3">
           <label className="text-sm">Curso
-            <select className="mt-1 w-full rounded border border-border bg-background p-2" value={courseId} onChange={(event) => setCourseId(event.target.value)}>
+            <select className="mt-1 w-full rounded border border-border bg-background p-2" value={courseId} disabled={busy} onChange={(event) => {
+              setOptions(null);
+              setParticipantId("");
+              setObserverId("");
+              setLocationCode("");
+              setCourseId(event.target.value);
+            }}>
               <option value="">Selecciona</option>
               {courses.map((course) => <option key={course.id} value={course.id}>{course.title}</option>)}
             </select>
           </label>
           <label className="text-sm">Estudiante
-            <select className="mt-1 w-full rounded border border-border bg-background p-2" value={participantId} onChange={(event) => setParticipantId(event.target.value)} disabled={!options}>
-              <option value="">Selecciona</option>
-              {options?.participants.map((item) => <option key={item.id} value={item.id} disabled={!item.active_session || !item.consent_ready}>
-                {item.display_name}{!item.active_session ? " · sin sesión" : !item.consent_ready ? " · sin consentimiento" : ""}
+            <select className="mt-1 w-full rounded border border-border bg-background p-2" value={selectedParticipant ? participantId : ""} onChange={(event) => setParticipantId(event.target.value)} disabled={busy || remainingParticipants.length === 0}>
+              <option value="">{options && completed.size > 0 && remainingParticipants.length === 0 ? "Todos observados en esta ronda" : "Selecciona"}</option>
+              {remainingParticipants.map((item) => <option key={item.id} value={item.id} disabled={!item.active_session || !item.consent_ready || pending.has(item.id)}>
+                {item.display_name}{pending.has(item.id) ? " · observación programada" : !item.active_session ? " · sin sesión" : !item.consent_ready ? " · sin consentimiento" : ""}
               </option>)}
             </select>
           </label>
           <label className="text-sm">Observador independiente
-            <select className="mt-1 w-full rounded border border-border bg-background p-2" value={observerId} onChange={(event) => setObserverId(event.target.value)} disabled={!options}>
+            <select className="mt-1 w-full rounded border border-border bg-background p-2" value={observerId} onChange={(event) => setObserverId(event.target.value)} disabled={busy || !options}>
               <option value="">Selecciona</option>
               {options?.observers.map((item) => <option key={item.id} value={item.id}>{item.display_name}</option>)}
             </select>
           </label>
         </div>
 
-        <fieldset className="space-y-3" disabled={!courseId}>
+        {courseId && <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
+          <span aria-live="polite">{completed.size} {completed.size === 1 ? "estudiante observado" : "estudiantes observados"} en esta ronda</span>
+          <button
+            type="button"
+            className="rounded border border-border px-3 py-1.5 font-medium text-foreground hover:bg-muted disabled:opacity-50"
+            disabled={busy || !hasLoadedAssignments || pending.size > 0 || (observedSeatCodes.length === 0 && completed.size === 0)}
+            onClick={resetObservationRound}
+          >
+            Iniciar nueva ronda
+          </button>
+        </div>}
+
+        <fieldset className="space-y-3" disabled={busy || !courseId}>
           <legend className="text-sm font-semibold text-foreground">Distribución del aula</legend>
           <p className="text-xs text-muted-foreground">Configura la cuadrícula y selecciona el puesto físico del estudiante. La fila A es la más cercana al frente.</p>
           <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
@@ -344,17 +477,7 @@ export function ObserverPanel({ allowScheduling = false }: { allowScheduling?: b
               <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded bg-primary" aria-hidden="true" /> Seleccionado</span>
               <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded border border-success/40 bg-success/15" aria-hidden="true" /> Anotación docente registrada</span>
             </div>
-            <div className="flex items-center gap-3">
-              <span>{visibleObservedCount} de {seats.length} puestos observados</span>
-              <button
-                type="button"
-                className="rounded border border-border px-3 py-1.5 font-medium text-foreground hover:bg-muted disabled:opacity-50"
-                disabled={visibleObservedCount === 0}
-                onClick={resetObservationRound}
-              >
-                Iniciar nueva ronda
-              </button>
-            </div>
+            <span>{visibleObservedCount} de {seats.length} puestos observados</span>
           </div>
           <div className="overflow-x-auto pb-2">
             <div
@@ -375,6 +498,7 @@ export function ObserverPanel({ allowScheduling = false }: { allowScheduling?: b
                   type="button"
                   className={`min-h-11 rounded-lg border px-2 py-2 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${selected ? "border-primary bg-primary text-primary-foreground shadow-sm" : observed ? "border-success/50 bg-success/15 text-foreground hover:bg-success/25" : "border-border bg-card text-foreground hover:border-primary hover:bg-primary/10"}`}
                   aria-pressed={selected}
+                  disabled={busy}
                   aria-label={`Puesto ${seat.code}, fila ${seat.row}, columna ${seat.column}${observed ? ", anotación docente registrada" : ", pendiente"}`}
                   onClick={() => setLocationCode(seat.code)}
                 >
@@ -388,7 +512,7 @@ export function ObserverPanel({ allowScheduling = false }: { allowScheduling?: b
           </p>
         </div>}
 
-        <button type="button" className="w-full rounded bg-primary p-2 text-primary-foreground disabled:opacity-50" disabled={busy || !participantId || !observerId || !/^[A-Z0-9-]{2,16}$/.test(locationCode)} onClick={() => void schedule()}>
+        <button type="button" className="w-full rounded bg-primary p-2 text-primary-foreground disabled:opacity-50" disabled={busy || !canSchedule} onClick={() => void schedule()}>
           Programar {options?.window_seconds ?? 5} segundos en {locationCode || "un puesto"}
         </button>
       </div>}

@@ -54,16 +54,16 @@ export function LandingHeader() {
 
   return (
     <header
-      className={`sticky top-0 z-50 h-16 border-b transition-all duration-200 ${
+      className={`sticky top-0 z-50 h-16 border-b border-[#dce3ff3d] text-[#f8f5ed] transition-colors duration-200 motion-reduce:transition-none ${
         scrolled
-          ? "border-aten-border/80 bg-white/80 shadow-[0_8px_30px_rgba(15,23,42,0.06)] backdrop-blur-xl"
-          : "border-transparent bg-white/95"
+          ? "bg-[#18214f]/95 backdrop-blur-lg"
+          : "bg-[#18214f]"
       }`}
     >
       <div className="mx-auto flex h-full max-w-7xl items-center justify-between px-5 sm:px-6 lg:px-8">
         <Link href="/" aria-label="AtenDynex, inicio" className="shrink-0">
           <Image
-            src="/brand/atendynex-logo.svg"
+            src="/brand/atendynex-logo-white.svg"
             alt="AtenDynex"
             width={160}
             height={32}
@@ -78,10 +78,10 @@ export function LandingHeader() {
               key={item.label}
               href={item.href}
               aria-current={active === item.href ? "location" : undefined}
-              className={`relative text-sm font-medium transition-colors hover:text-aten-primary focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-aten-primary ${
+              className={`relative text-sm font-medium transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#ecfa70] ${
                 active === item.href
                   ? "text-aten-primary after:absolute after:-bottom-[1.35rem] after:left-0 after:h-0.5 after:w-full after:rounded-full after:bg-aten-primary"
-                  : "text-aten-text-muted"
+                  : "text-[#e3e7ff]"
               }`}
             >
               {item.label}
@@ -91,7 +91,7 @@ export function LandingHeader() {
 
         <Link
           href="/login"
-          className="hidden rounded-xl bg-aten-primary px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-aten-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aten-primary lg:inline-flex"
+          className="hidden rounded-lg border border-[#e3e7ff72] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:border-[#ecfa70] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ecfa70] lg:inline-flex"
         >
           Ingresar
         </Link>
@@ -99,7 +99,7 @@ export function LandingHeader() {
         <div className="flex items-center gap-2 lg:hidden">
         <Link
           href="/login"
-          className="inline-flex rounded-xl bg-aten-primary px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-aten-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aten-primary"
+          className="inline-flex rounded-lg border border-[#e3e7ff72] px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:border-[#ecfa70] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ecfa70]"
         >
           Ingresar
         </Link>
@@ -109,7 +109,7 @@ export function LandingHeader() {
           aria-expanded={menuOpen}
           aria-controls="landing-mobile-menu"
           onClick={() => setMenuOpen((current) => !current)}
-          className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-aten-border bg-white text-aten-text transition-colors hover:bg-aten-bg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aten-primary lg:hidden"
+          className="inline-flex h-10 w-10 items-center justify-center rounded-xl text-white transition-colors hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ecfa70] lg:hidden"
         >
           {menuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
         </button>
@@ -119,7 +119,7 @@ export function LandingHeader() {
       {menuOpen && (
         <div
           id="landing-mobile-menu"
-          className="fixed inset-x-0 top-16 h-[calc(100dvh-4rem)] border-t border-aten-border bg-white px-5 py-7 shadow-xl lg:hidden"
+          className="fixed inset-x-0 top-16 h-[calc(100dvh-4rem)] overflow-y-auto border-t border-[#dce3ff3d] bg-[#18214f] px-5 py-7 shadow-xl lg:hidden"
         >
           <nav className="mx-auto flex max-w-lg flex-col" aria-label="Navegación móvil">
             {landingNavItems.map((item) => (
@@ -127,7 +127,7 @@ export function LandingHeader() {
                 key={item.label}
                 href={item.href}
                 onClick={() => setMenuOpen(false)}
-                className="border-b border-aten-border py-4 text-base font-semibold text-aten-text transition-colors hover:text-aten-primary focus-visible:outline-2 focus-visible:outline-aten-primary"
+                className="border-b border-[#dce3ff3d] py-4 text-base font-semibold text-[#e3e7ff] transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-[#ecfa70]"
               >
                 {item.label}
               </a>
@@ -135,7 +135,7 @@ export function LandingHeader() {
             <Link
               href="/login"
               onClick={() => setMenuOpen(false)}
-              className="mt-7 inline-flex justify-center rounded-xl bg-aten-primary px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-aten-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-aten-primary"
+              className="mt-7 inline-flex justify-center rounded-lg border border-[#e3e7ff72] px-5 py-3 text-sm font-semibold text-white transition-colors hover:border-[#ecfa70] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ecfa70]"
             >
               Ingresar
             </Link>

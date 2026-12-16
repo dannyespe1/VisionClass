@@ -84,7 +84,7 @@ services:
       - key: CONSENT_TEXT_APPROVED
         value: "True"
       - key: CONSENT_CURRENT_VERSION
-        value: visionclass-local-v1
+        value: atendynex
       - key: PILOT_RELEASE
         value: "True"
       - key: STUDENT_ATTENTION_DASHBOARD

@@ -48,14 +48,19 @@ export function CameraPermissionModal({
         <div className="border-b p-8">
           <div className="mb-3 flex items-center gap-3">
             <Camera className="h-8 w-8 text-primary" />
-            <h2 className="text-2xl">Decisión sobre cámara y datos derivados</h2>
+            <h2 className="text-2xl">AtenDynex | Cámara y datos derivados</h2>
           </div>
           <div className={`rounded-xl border p-4 text-sm ${consentTextApproved ? "border-success/30 bg-success/10 text-foreground" : "border-warning/30 bg-warning/10 text-foreground"}`}>
             <p className="font-semibold">
               {consentTextApproved
-                ? `TEXTO DE CONSENTIMIENTO APROBADO — VERSIÓN ${consentStatus?.current_version}`
+                ? "Consentimiento aprobado · Versión AtenDynex"
                 : "CONSENTIMIENTO NO DISPONIBLE — NO SE HABILITARÁ LA CÁMARA"}
             </p>
+            {consentTextApproved && (
+              <p className="mb-2 text-xs text-muted-foreground">
+                Identificador de versión: {consentStatus?.current_version}
+              </p>
+            )}
             <p>{researchSessionRequired
               ? "Esta sesión de investigación requiere cámara y calibración. Puedes retirarte sin continuar la sesión."
               : "La cámara es opcional. Puedes cursar y realizar las actividades sin activarla."}</p>

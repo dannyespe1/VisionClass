@@ -71,6 +71,8 @@ export type EnrollmentDataApi = {
   progress?: number;
   progress_percent?: number;
   completed_lessons?: number;
+  completed_lesson_ids?: number[];
+  updated_at?: string;
   total_lessons?: number;
   last_lesson_id?: number | null;
   last_attention_at?: string;

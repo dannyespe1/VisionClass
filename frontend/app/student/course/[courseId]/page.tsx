@@ -14,9 +14,11 @@ import {
   ChevronDown,
   ChevronUp,
   Maximize,
+  Pause,
   Play,
   Settings as SettingsIcon,
   Shield,
+  Square,
   Video,
   Volume2,
 } from "lucide-react";
@@ -27,6 +29,7 @@ import { CameraPermissionModal, PermissionSettings } from "../../CameraPermissio
 import { DemographicResearchCard } from "../../DemographicResearchCard";
 import { PdfCanvasViewer } from "../../PdfCanvasViewer";
 import { OcularCalibrationScreen } from "./OcularCalibrationScreen";
+import { readCourseProgress, restoreCourseProgress, type CourseProgress } from "./study-progress";
 import { getConsentStatus, recordConsent, revokeCaptureConsent, type ConsentStatus } from "../../../lib/consent";
 import { BoundedCaptureQueue } from "../../../lib/bounded-capture-queue.mjs";
 import {
@@ -134,7 +137,8 @@ type LessonSummary = {
   completed: boolean;
 };
 
-const isFinalExamLesson = (title: string) => (title || "").toLowerCase().includes("examen final");
+type StudyState = "ready" | "studying" | "paused" | "ending";
+
 const OCULAR_CALIBRATION_INTERVAL_MS = 250;
 
 const toYoutubeEmbed = (url: string) => {
@@ -204,10 +208,14 @@ const readBatteryLevel = async () => {
 const pageIsHidden = () => document.visibilityState === "hidden";
 
 export default function CoursePage() {
-  const router = useRouter();
   const params = useParams();
-  const { token } = useAuth();
   const courseId = Number(params.courseId);
+  return <CourseStudy key={courseId} courseId={courseId} />;
+}
+
+function CourseStudy({ courseId }: { courseId: number }) {
+  const router = useRouter();
+  const { token } = useAuth();
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const frameTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -230,12 +238,13 @@ export default function CoursePage() {
   const maskedGRUShadowLoadRef = useRef<ReturnType<typeof loadMaskedGRUShadow> | null>(null);
   const maskedGRUShadowQueueRef = useRef<Promise<void>>(Promise.resolve());
   const lastEdgeShadowReportAtRef = useRef<number | null>(null);
+  const studyWindowStartedAtRef = useRef<number | null>(null);
+  const sessionEndedAtRef = useRef<string | null>(null);
   const batteryLevelRef = useRef<number | null>(null);
   const sessionRef = useRef<number | null>(null);
-  const progressSyncRef = useRef<{ lessonId: number | null; completed: number }>({
-    lessonId: null,
-    completed: -1,
-  });
+  const studyStateRef = useRef<StudyState>("ready");
+  const startStudyPending = useRef(false);
+  const progressRef = useRef<CourseProgress | null>(null);
   const contentViewRef = useRef<{
     id: number | null;
     startedAt: number;
@@ -255,11 +264,22 @@ export default function CoursePage() {
   const [enrollmentId, setEnrollmentId] = useState<number | null>(null);
   const [enrollmentData, setEnrollmentData] = useState<EnrollmentDataApi>({});
   const [enrollmentLoaded, setEnrollmentLoaded] = useState(false);
+  const [enrollmentCompleted, setEnrollmentCompleted] = useState(false);
+  const [completedLessonIds, setCompletedLessonIds] = useState<number[]>([]);
+  const [progressError, setProgressError] = useState<string | null>(null);
   const [lessonInitialized, setLessonInitialized] = useState(false);
 
   const [permissionOpen, setPermissionOpen] = useState(true);
   const [ocularCalibrationOpen, setOcularCalibrationOpen] = useState(false);
   const [courseReady, setCourseReady] = useState(false);
+  const [studyState, setStudyState] = useState<StudyState>("ready");
+  const [studyStarting, setStudyStarting] = useState(false);
+  const [studyError, setStudyError] = useState<string | null>(null);
+  const [cameraRunning, setCameraRunning] = useState(false);
+  const setStudyPhase = (next: StudyState) => {
+    studyStateRef.current = next;
+    setStudyState(next);
+  };
   const [sessionPreparing, setSessionPreparing] = useState(true);
   const [sessionPreparationError, setSessionPreparationError] = useState<string | null>(null);
   const [cameraRequestBusy, setCameraRequestBusy] = useState(false);
@@ -349,8 +369,16 @@ export default function CoursePage() {
             token
           );
         }
-        // Completed enrollments remain available for review, but the backend
-        // correctly rejects new observation sessions for inactive enrollments.
+        if (enrollment.id) {
+          setEnrollmentId(enrollment.id);
+          setEnrollmentData(enrollment.enrollment_data || {});
+          setEnrollmentCompleted(enrollment.status === "completed");
+          setEnrollmentLoaded(true);
+        }
+        if (enrollment.status === "completed") {
+          setPermissionOpen(false);
+          return;
+        }
         if (enrollment.status === "active") {
           const session = await apiFetch<SessionApi>(
             "/api/sessions/",
@@ -369,11 +397,6 @@ export default function CoursePage() {
         } else {
           throw new Error("La matrícula no está activa para iniciar una sesión de investigación.");
         }
-        if (enrollment.id) {
-          setEnrollmentId(enrollment.id);
-          setEnrollmentData(enrollment.enrollment_data || {});
-          setEnrollmentLoaded(true);
-        }
       } catch (err) {
         console.error(err);
         setSessionPreparationError(err instanceof Error ? err.message : "No se pudo preparar la sesión de investigación.");
@@ -385,42 +408,19 @@ export default function CoursePage() {
     init();
   }, [token, courseId]);
 
-  // Initialize selected lesson from enrollment data ONCE
+  const progressKey = userId !== null ? `course-study-progress:${userId}:${courseId}` : null;
   useEffect(() => {
-    if (!enrollmentLoaded || lessonInitialized) return;
-    if (!lessons.length) return;
-    
-    // Check sessionStorage first (fastest, most recent)
-    let targetLessonId: number | null = null;
-    if (typeof window !== "undefined") {
-      const cacheKey = `course_${courseId}_lesson`;
-      const cached = sessionStorage.getItem(cacheKey);
-      if (cached) {
-        targetLessonId = Number(cached);
-      }
-    }
-    
-    // Fall back to enrollment data if no cache
-    if (!targetLessonId) {
-      targetLessonId = Number(enrollmentData.last_lesson_id || 0);
-    }
-    
-    // Verify the lesson exists, otherwise use first lesson
-    const lessonExists = lessons.find((lesson) => lesson.id === targetLessonId);
-    if (targetLessonId && lessonExists) {
-      setSelectedLessonId(targetLessonId);
-    } else {
-      // Select first lesson if no previous lesson recorded or if lesson no longer exists
-      const firstLesson = [...lessons].sort(
-        (a, b) => (a.moduleOrder - b.moduleOrder) || (a.order - b.order)
-      )[0];
-      if (firstLesson) {
-        setSelectedLessonId(firstLesson.id);
-      }
-    }
-    
+    if (!enrollmentLoaded || lessonInitialized || !lessons.length) return;
+    const orderedIds = [...lessons]
+      .sort((a, b) => (a.moduleOrder - b.moduleOrder) || (a.order - b.order) || (a.id - b.id))
+      .map((lesson) => lesson.id);
+    const cached = progressKey ? readCourseProgress(progressKey) : null;
+    const progress = restoreCourseProgress(orderedIds, enrollmentData, cached, enrollmentCompleted);
+    progressRef.current = progress;
+    setSelectedLessonId(progress.last_lesson_id);
+    setCompletedLessonIds(progress.completed_lesson_ids);
     setLessonInitialized(true);
-  }, [enrollmentLoaded, lessons, lessonInitialized, courseId, enrollmentData.last_lesson_id]);
+  }, [enrollmentLoaded, lessons, lessonInitialized, progressKey, enrollmentData, enrollmentCompleted]);
 
   useEffect(() => {
     const load = async () => {
@@ -477,7 +477,7 @@ export default function CoursePage() {
   }, [token, courseId]);
 
   const sortedLessons = useMemo(() => {
-    return [...lessons].sort((a, b) => (a.moduleOrder - b.moduleOrder) || (a.order - b.order));
+    return [...lessons].sort((a, b) => (a.moduleOrder - b.moduleOrder) || (a.order - b.order) || (a.id - b.id));
   }, [lessons]);
 
   const selectedLesson = lessons.find((l) => l.id === selectedLessonId) || null;
@@ -485,20 +485,20 @@ export default function CoursePage() {
   const currentMaterial = lessonMaterials[0] || null;
 
   const currentLessonIndex = sortedLessons.findIndex((l) => l.id === selectedLessonId);
-  const completedLessons = currentLessonIndex >= 0 ? currentLessonIndex : 0;
+  const completedLessons = completedLessonIds.length;
 
   const lessonsSummary: LessonSummary[] = useMemo(() => {
-    return sortedLessons.map((lesson, idx) => {
+    return sortedLessons.map((lesson) => {
       const material = materials.find((m) => m.lessonId === lesson.id);
       return {
         id: lesson.id,
         title: lesson.title,
         materialType: material?.materialType ?? "pdf",
         duration: "15 min",
-        completed: idx < currentLessonIndex,
+        completed: completedLessonIds.includes(lesson.id),
       };
     });
-  }, [sortedLessons, materials, currentLessonIndex]);
+  }, [sortedLessons, materials, completedLessonIds]);
 
   const groupedLessons = useMemo(() => {
     const modulesMap = new Map<number, CourseModule>();
@@ -582,92 +582,60 @@ export default function CoursePage() {
   }, [currentMaterial, token]);
 
   useEffect(() => {
-    if (courseReady && currentMaterial?.materialType === "pdf") {
+    if (studyState === "studying" && currentMaterial?.materialType === "pdf") {
       const interval = setInterval(() => {
         setReadingTime((prev) => prev + 1);
       }, 1000);
       return () => clearInterval(interval);
     }
-  }, [courseReady, currentMaterial]);
+  }, [studyState, currentMaterial]);
 
-  const persistContentView = useCallback(async (reason: "switch" | "exit" | "complete") => {
-    void reason;
-    if (!token || !contentViewRef.current?.id) return;
-    const durationSeconds = Math.max(1, Math.round((Date.now() - contentViewRef.current.startedAt) / 1000));
-    const payload = {
-      ended_at: new Date().toISOString(),
-      duration_seconds: durationSeconds,
-    };
+  const persistContentView = useCallback(async (view = contentViewRef.current, endedAt = Date.now()) => {
+    if (!token || !view?.id) return;
+    if (contentViewRef.current === view) contentViewRef.current = null;
     try {
-      await fetch(`${BACKEND_URL}/api/content-views/${contentViewRef.current.id}/`, {
+      await apiFetch(`/api/content-views/${view.id}/`, {
         method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          ended_at: new Date(endedAt).toISOString(),
+          duration_seconds: Math.max(1, Math.round((endedAt - view.startedAt) / 1000)),
+        }),
         keepalive: true,
-      });
+      }, token);
     } catch (err) {
       console.error(err);
-    } finally {
-      contentViewRef.current = null;
     }
   }, [token]);
 
-  const startContentView = useCallback(async () => {
-    if (!token || !sessionId || !userId || !currentMaterial) return;
-    const contentType =
-      currentMaterial.materialType === "test" ? "quiz" : currentMaterial.materialType;
+  useEffect(() => {
+    if (!courseReady || permissionOpen || ocularCalibrationOpen || studyState !== "studying" || !currentMaterial || !sessionId || !token) return;
+    let cancelled = false;
+    let stoppedAt: number | null = null;
+    const startedAt = Date.now();
+    const contentType = currentMaterial.materialType === "test" ? "quiz" : currentMaterial.materialType;
     const contentId = `material:${currentMaterial.id}`;
-    try {
-      const view = await apiFetch<{ id: number }>(
-        "/api/content-views/",
-        {
-          method: "POST",
-          body: JSON.stringify({
-            session_id: sessionId,
-            content_type: contentType,
-            content_id: contentId,
-          }),
-        },
-        token
-      );
-      contentViewRef.current = {
-        id: view.id ?? null,
-        startedAt: Date.now(),
-        contentType,
-        contentId,
-      };
-    } catch (err) {
-      console.error(err);
-    }
-  }, [currentMaterial, sessionId, token, userId]);
-
-  useEffect(() => {
-    if (!courseReady || permissionOpen || ocularCalibrationOpen) return;
-    if (!currentMaterial) return;
-
-    startContentView().catch((err) => console.error(err));
+    apiFetch<{ id: number }>("/api/content-views/", {
+      method: "POST",
+      body: JSON.stringify({ session_id: sessionId, content_type: contentType, content_id: contentId }),
+    }, token).then(({ id }) => {
+      const view = { id, startedAt, contentType, contentId } as const;
+      if (cancelled || studyStateRef.current !== "studying") {
+        void persistContentView(view, stoppedAt ?? Date.now());
+      } else {
+        contentViewRef.current = view;
+      }
+    }).catch((err) => console.error(err));
 
     return () => {
-      if (contentViewRef.current?.id) {
-        persistContentView("switch").catch((err) => console.error(err));
-      }
+      cancelled = true;
+      stoppedAt = Date.now();
+      void persistContentView();
     };
-  }, [courseReady, currentMaterial, ocularCalibrationOpen, permissionOpen, persistContentView, startContentView]);
-
-  useEffect(() => {
-    return () => {
-      if (contentViewRef.current?.id) {
-        persistContentView("exit").catch((err) => console.error(err));
-      }
-    };
-  }, [persistContentView]);
+  }, [courseReady, studyState, currentMaterial, ocularCalibrationOpen, permissionOpen, persistContentView, sessionId, token]);
 
   useEffect(() => {
     if (
-      !CONSERVATIVE_INTERVENTIONS_ENABLED ||
+      !CONSERVATIVE_INTERVENTIONS_ENABLED || studyState !== "studying" ||
       !token ||
       !sessionId ||
       !permissionSettings.enableCamera ||
@@ -714,6 +682,7 @@ export default function CoursePage() {
     sessionId,
     currentMaterial?.id,
     currentMaterial?.materialType,
+    studyState,
     permissionSettings.enableCamera,
     permissionSettings.enableAttentionTracking,
     permissionSettings.saveAnalytics,
@@ -731,6 +700,7 @@ export default function CoursePage() {
       videoRef.current.srcObject = null;
     }
     cameraActiveRef.current = false;
+    setCameraRunning(false);
     captureQueueRef.current?.stop();
     captureQueueRef.current = null;
     browserExtractorRef.current?.close();
@@ -743,6 +713,7 @@ export default function CoursePage() {
     maskedGRUShadowLoadRef.current = null;
     maskedGRUShadowQueueRef.current = Promise.resolve();
     lastEdgeShadowReportAtRef.current = null;
+    studyWindowStartedAtRef.current = null;
     setEdgeShadowReportStatus("idle");
     setMaskedGRUShadowStatus(MASKED_GRU_SHADOW_ENABLED ? "loading" : "disabled");
     setMaskedGRUShadowResult(null);
@@ -766,6 +737,9 @@ export default function CoursePage() {
     const queue = captureQueueRef.current;
     if (!queue) return;
 
+    const generation = cameraGenerationRef.current;
+    const calibrating = calibrationActiveRef.current;
+    if (!calibrating && studyStateRef.current !== "studying") return;
     const resourceSampleStartedAt = performance.now();
     queue.enqueue(async () => {
       const video = videoRef.current;
@@ -773,6 +747,8 @@ export default function CoursePage() {
       browserExtractorRef.current ||= new BrowserFeatureExtractor();
       return browserExtractorRef.current.extract(video);
     }).then((outcome) => {
+      if (generation !== cameraGenerationRef.current || !cameraActiveRef.current || pageIsHidden()) return;
+      if (calibrating !== calibrationActiveRef.current || (!calibrating && studyStateRef.current !== "studying")) return;
       if (ADAPTIVE_SCHEDULER_ENABLED || (DEVICE_BUDGET_TELEMETRY_ENABLED && permissionSettings.saveAnalytics)) {
         deviceBudgetCollectorRef.current ||= new DeviceBudgetCollector();
         deviceBudgetCollectorRef.current.record({
@@ -827,7 +803,9 @@ export default function CoursePage() {
               const track = (videoRef.current?.srcObject as MediaStream | null)?.getVideoTracks()[0];
               if (track && typeof videoConstraints === "object") {
                 void track.applyConstraints(videoConstraints).catch(() => {
+                  if (generation !== cameraGenerationRef.current) return;
                   stopCamera();
+                  if (studyStateRef.current === "studying") setStudyPhase("paused");
                   setAttentionStatus("error");
                 });
               }
@@ -866,6 +844,10 @@ export default function CoursePage() {
             profileGeneration: edgeProfileControllerRef.current?.generation || 0,
           });
           latestNormalizedEventRef.current = event;
+          const capturedAt = Date.parse(event.captured_at);
+          studyWindowStartedAtRef.current ??= capturedAt;
+          const windowDuration = event.features.window_duration_ms;
+          const hasFullStudyWindow = windowDuration !== null && capturedAt - studyWindowStartedAtRef.current >= windowDuration;
           const eventGeneration = cameraGenerationRef.current;
           const persistNormalizedObservation = shouldPersistNormalizedObservation({
             edgeReportingEnabled: EDGE_SHADOW_REPORTING_ENABLED,
@@ -885,9 +867,13 @@ export default function CoursePage() {
           }
           if (MASKED_GRU_SHADOW_ENABLED) {
             maskedGRUShadowQueueRef.current = maskedGRUShadowQueueRef.current.then(async () => {
+              const canReport = () => eventGeneration === cameraGenerationRef.current
+                && cameraActiveRef.current && studyStateRef.current === "studying" && !pageIsHidden();
+              if (!canReport()) return;
               if (!maskedGRUShadowRef.current) {
                 maskedGRUShadowLoadRef.current ||= loadMaskedGRUShadow();
                 const loaded = await maskedGRUShadowLoadRef.current;
+                if (!canReport()) return;
                 maskedGRUShadowRef.current = loaded.engine;
                 setMaskedGRUShadowStatus(loaded.status === "ready" ? "ready" : "fallback");
               }
@@ -896,6 +882,7 @@ export default function CoursePage() {
               if (
                 eventGeneration === cameraGenerationRef.current
                 && cameraActiveRef.current
+                && hasFullStudyWindow
                 && EDGE_SHADOW_REPORTING_ENABLED
                 && permissionSettings.saveAnalytics
                 && permissionSettings.researchUse
@@ -920,6 +907,7 @@ export default function CoursePage() {
                   });
               }
             }).catch(() => {
+              if (eventGeneration !== cameraGenerationRef.current) return;
               maskedGRUShadowRef.current = null;
               maskedGRUShadowLoadRef.current = null;
               setMaskedGRUShadowStatus("fallback");
@@ -940,7 +928,8 @@ export default function CoursePage() {
   };
 
   const startCamera = async () => {
-    if (cameraActiveRef.current) return;
+    if (cameraActiveRef.current || pageIsHidden()) return;
+    if (!calibrationActiveRef.current && studyStateRef.current !== "studying") return;
     if (!videoRef.current) return;
     if (!BOUNDED_CAPTURE_QUEUE_ENABLED) {
       setCaptureTransportStatus("stopped");
@@ -989,6 +978,7 @@ export default function CoursePage() {
           if (generation === cameraGenerationRef.current) {
             calibratedContextRef.current = null;
             stopCamera();
+            if (studyStateRef.current === "studying") setStudyPhase("paused");
             setAttentionStatus("error");
             setCameraError("La cámara se desconectó o fue detenida por el navegador.");
           }
@@ -1017,6 +1007,7 @@ export default function CoursePage() {
         return;
       }
       cameraActiveRef.current = true;
+      setCameraRunning(true);
       captureQueueRef.current = new BoundedCaptureQueue({
         timeoutMs: CAPTURE_DEADLINE_MS,
         onState: (state) => setCaptureTransportStatus(state),
@@ -1028,53 +1019,42 @@ export default function CoursePage() {
       if (generation === cameraGenerationRef.current) {
         stopCamera();
         setAttentionStatus("error");
+        if (studyStateRef.current === "studying") setStudyPhase("paused");
         setCameraError(cameraFailureMessage(err));
       }
     }
   };
 
   useEffect(() => {
-    if (permissionSettings.enableCamera) {
-      startCamera();
-      return () => stopCamera();
+    if (permissionSettings.enableCamera && (ocularCalibrationOpen || studyState === "studying")) {
+      void startCamera();
     }
-    stopCamera();
-    return undefined;
-  // Camera lifecycle is intentionally keyed only by permissions, session and device.
-  // startCamera uses refs for the rapidly changing inference state; including its
-  // function identity here would restart an active camera on every inference render.
+    return () => stopCamera();
+  // The camera starts only for calibration or an explicitly started study block.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [permissionSettings.enableCamera, sessionId, userId, selectedCameraId]);
+  }, [permissionSettings.enableCamera, sessionId, userId, selectedCameraId, ocularCalibrationOpen, studyState]);
 
   useEffect(() => {
+    const suspendStudy = () => {
+      stopCamera();
+      if (studyStateRef.current === "studying") setStudyPhase("paused");
+      void persistContentView();
+    };
     const handleVisibility = () => {
-      if (document.visibilityState === "hidden") {
-        if (EDGE_PROFILES_ENABLED) {
-          edgeProfileControllerRef.current?.select("low", { source: "environment", reason: "background_tab" });
-          setEdgeProfile("low");
-          qualityWindowRef.current = [];
-        }
-        persistProgressNow();
-        stopCamera();
-      } else if (permissionSettings.enableCamera) {
+      if (pageIsHidden()) {
+        suspendStudy();
+      } else if (calibrationActiveRef.current && permissionSettings.enableCamera) {
         void startCamera();
       }
     };
-    const handleUnload = () => {
-      persistProgressNow();
-      stopCamera();
-    };
-    window.addEventListener("beforeunload", handleUnload);
+    window.addEventListener("pagehide", suspendStudy);
     document.addEventListener("visibilitychange", handleVisibility);
     return () => {
-      window.removeEventListener("beforeunload", handleUnload);
+      window.removeEventListener("pagehide", suspendStudy);
       document.removeEventListener("visibilitychange", handleVisibility);
-      stopCamera();
     };
-  // The handlers must remain stable for the lifetime of this subscription. Both
-  // operations read current refs/state at event time and must not resubscribe per frame.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [permissionSettings.enableCamera, sessionId, userId, selectedCameraId]);
+  }, [permissionSettings.enableCamera, sessionId, userId, selectedCameraId, persistContentView]);
 
   const requestCamera = async (settings: PermissionSettings) => {
     if (!token) return;
@@ -1200,40 +1180,142 @@ export default function CoursePage() {
     }
   };
 
-  const persistProgressNow = async () => {
-    if (!token || !enrollmentId || !selectedLessonId || !sortedLessons.length) return;
-    const completed = Math.max(currentLessonIndex, 0);
-    const total = sortedLessons.length;
-    const progressPercent = total ? Math.round((completed / total) * 100) : 0;
-    const nextData = {
-      ...enrollmentData,
-      last_lesson_id: selectedLessonId,
-      completed_lessons: completed,
-      total_lessons: total,
-      progress_percent: progressPercent,
-      progress: progressPercent,
-      updated_at: new Date().toISOString(),
+  const persistProgressNow = async (
+    lessonId = progressRef.current?.last_lesson_id ?? selectedLessonId,
+    completedId?: number,
+    quiz?: { score: number },
+  ) => {
+    if (!token || !enrollmentId || !lessonId || !sortedLessons.length) return true;
+
+    const prior = progressRef.current;
+    const completed = new Set(prior?.completed_lesson_ids);
+    if (completedId !== undefined) completed.add(completedId);
+    const ids = sortedLessons.filter((lesson) => completed.has(lesson.id)).map((lesson) => lesson.id);
+    const timestamp = new Date(Math.max(Date.now(), (Date.parse(prior?.updated_at ?? "") || 0) + 1)).toISOString();
+    const progress: CourseProgress = {
+      last_lesson_id: lessonId,
+      completed_lesson_ids: ids,
+      updated_at: timestamp,
     };
-    
-    // IMPORTANT: Save to sessionStorage as backup in case server sync fails
-    if (typeof window !== "undefined") {
-      const cacheKey = `course_${courseId}_lesson`;
-      sessionStorage.setItem(cacheKey, String(selectedLessonId));
+    progressRef.current = progress;
+    if (completedId !== undefined) setCompletedLessonIds(ids);
+
+    if (progressKey) {
+      try {
+        localStorage.setItem(progressKey, JSON.stringify(progress));
+      } catch {
+        // Some browser configurations disallow local storage. The API remains authoritative.
+      }
     }
-    
-    setEnrollmentData(nextData);
+
+    const courseComplete = !enrollmentCompleted && ids.length === sortedLessons.length;
     try {
-      await fetch(`${BACKEND_URL}/api/enrollments/${enrollmentId}/`, {
-        method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
+      const saved = await apiFetch<EnrollmentApi>(
+        `/api/enrollments/${enrollmentId}/`,
+        {
+          method: "PATCH",
+          keepalive: true,
+          body: JSON.stringify({
+            ...(courseComplete ? { status: "completed" } : {}),
+            enrollment_data: {
+              ...progress,
+              ...(courseComplete ? { completed_at: timestamp } : {}),
+              ...(quiz ? { last_quiz_score: quiz.score, last_quiz_at: timestamp } : {}),
+            },
+          }),
         },
-        body: JSON.stringify({ enrollment_data: nextData }),
-        keepalive: true,
-      });
-    } catch (err) {
-      console.error(err);
+        token,
+      );
+      if (progressRef.current === progress) {
+        setProgressError(null);
+        const merged = restoreCourseProgress(sortedLessons.map(({ id }) => id), saved.enrollment_data, progress, false);
+        progressRef.current = merged;
+        setCompletedLessonIds(merged.completed_lesson_ids);
+      }
+      return true;
+    } catch {
+      if (progressRef.current === progress) setProgressError("No se pudo sincronizar el progreso con el servidor. Se reintentará al reanudar o al terminar la sesión.");
+      return false;
+    }
+  };
+
+  const selectLesson = (lessonId: number) => {
+    setSelectedLessonId(lessonId);
+    void persistProgressNow(lessonId);
+  };
+  const startStudy = async () => {
+    if (startStudyPending.current || !token || !sessionId || pageIsHidden()) return;
+    if (studyStateRef.current !== "ready" && studyStateRef.current !== "paused") return;
+    setStudyError(null);
+    startStudyPending.current = true;
+    setStudyStarting(true);
+    const generation = cameraGenerationRef.current;
+    const stillHere = () => generation === cameraGenerationRef.current && !pageIsHidden();
+    try {
+      if (permissionSettings.enableCamera || RESEARCH_SESSION_CALIBRATION_REQUIRED) {
+        const consent = await getConsentStatus(token);
+        if (!stillHere()) return;
+        if (!consent.capture_allowed || consent.current_version !== consentVersionRef.current ||
+            (permissionSettings.researchUse && !consent.purposes?.research?.granted)) {
+          setConsentStatus(consent);
+          setCameraError("Revisa los permisos antes de reanudar el estudio.");
+          setPermissionOpen(true);
+          return;
+        }
+        if (RESEARCH_SESSION_CALIBRATION_REQUIRED) {
+          const calibration = await apiFetch<{ ready: boolean; calibration_version: string }>(
+            `/api/research-calibrations/?session_id=${sessionId}`, {}, token,
+          );
+          if (!stillHere()) return;
+          if (!calibration.ready || calibration.calibration_version !== OCULAR_CALIBRATION_VERSION ||
+              !calibratedContextRef.current) {
+            setCourseReady(false);
+            setCameraError("Vuelve a validar la calibración antes de comenzar.");
+            setPermissionOpen(true);
+            return;
+          }
+        }
+      }
+      setStudyPhase("studying");
+      if (progressError) void persistProgressNow();
+    } catch (error) {
+      setStudyError(error instanceof Error ? error.message : "No se pudo iniciar la sesión de estudio.");
+    } finally {
+      startStudyPending.current = false;
+      setStudyStarting(false);
+    }
+  };
+
+  const pauseStudy = () => {
+    setStudyPhase("paused");
+    stopCamera();
+    void persistContentView();
+    void persistProgressNow();
+  };
+
+  const endStudy = async () => {
+    if (studyStateRef.current === "ending") return;
+    setStudyPhase("ending");
+    setStudyError(null);
+    stopCamera();
+    try {
+      await persistContentView();
+      const saved = await persistProgressNow();
+      if (!saved) throw new Error("No se pudo confirmar el guardado del progreso. Intenta terminar de nuevo.");
+      if (token && sessionRef.current) {
+        sessionEndedAtRef.current ??= new Date().toISOString();
+        await apiFetch(`/api/sessions/${sessionRef.current}/`, {
+          method: "PATCH",
+          body: JSON.stringify({ ended_at: sessionEndedAtRef.current }),
+          keepalive: true,
+        }, token);
+        sessionRef.current = null;
+        setSessionId(null);
+      }
+      router.push("/student");
+    } catch (error) {
+      setStudyPhase("paused");
+      setStudyError(error instanceof Error ? error.message : "No se pudo terminar la sesión. Intenta de nuevo.");
     }
   };
 
@@ -1295,32 +1377,10 @@ export default function CoursePage() {
       setQuizScore(result.score);
       setQuizCorrectCount(result.correct);
       setQuizSubmitted(true);
-      if (enrollmentId) {
-        const finalExam = Boolean(selectedLesson && isFinalExamLesson(selectedLesson.title));
-        const nextData: EnrollmentDataApi = {
-          ...enrollmentData,
-          last_quiz_score: result.score,
-          last_quiz_at: new Date().toISOString(),
-        };
-        if (finalExam) {
-          nextData.progress_percent = 100;
-          nextData.progress = 100;
-          nextData.completed_at = new Date().toISOString();
-        }
-        setEnrollmentData(nextData);
-        const payload: Record<string, unknown> = { enrollment_data: nextData };
-        if (finalExam) {
-          payload.status = "completed";
-        }
-        apiFetch(
-          `/api/enrollments/${enrollmentId}/`,
-          {
-            method: "PATCH",
-            body: JSON.stringify(payload),
-          },
-          token
-        ).catch((err) => console.error(err));
-        if (finalExam) {
+      if (selectedLessonId) {
+        const saved = await persistProgressNow(selectedLessonId, selectedLessonId, { score: result.score });
+        if (saved && !enrollmentCompleted && new Set([...completedLessonIds, selectedLessonId]).size === sortedLessons.length) {
+          if (studyStateRef.current === "studying") pauseStudy();
           setCourseCompletedOpen(true);
         }
       }
@@ -1330,81 +1390,18 @@ export default function CoursePage() {
     }
   };
 
-  const goToNextLesson = () => {
-    if (currentLessonIndex === -1) return;
+  const goToNextLesson = async () => {
+    if (currentLessonIndex === -1 || !selectedLessonId) return;
     const next = sortedLessons[currentLessonIndex + 1];
-    if (next) {
-      setSelectedLessonId(next.id);
-      return;
-    }
-    if (token && enrollmentId) {
-      const total = sortedLessons.length;
-      const nextData = {
-        ...enrollmentData,
-        last_lesson_id: selectedLessonId,
-        completed_lessons: total,
-        total_lessons: total,
-        progress_percent: 100,
-        progress: 100,
-        updated_at: new Date().toISOString(),
-      };
-      setEnrollmentData(nextData);
-      apiFetch(
-        `/api/enrollments/${enrollmentId}/`,
-        {
-          method: "PATCH",
-          body: JSON.stringify({ status: "completed", enrollment_data: nextData }),
-        },
-        token
-      ).catch((err) => console.error(err));
+    if (next) setSelectedLessonId(next.id);
+    const saved = await persistProgressNow(next?.id ?? selectedLessonId, selectedLessonId);
+    if (saved && !enrollmentCompleted && new Set([...completedLessonIds, selectedLessonId]).size === sortedLessons.length) {
+      if (studyStateRef.current === "studying") pauseStudy();
+      setCourseCompletedOpen(true);
     }
   };
 
-  const hasNextLesson = currentLessonIndex < sortedLessons.length - 1 && currentLessonIndex >= 0;
-
-  useEffect(() => {
-    const syncProgress = async () => {
-      if (!token || !enrollmentId || !selectedLessonId || !sortedLessons.length) return;
-      const completed = Math.max(currentLessonIndex, 0);
-      const lastSync = progressSyncRef.current;
-      // Only sync if lesson or progress changed
-      if (lastSync.lessonId === selectedLessonId && lastSync.completed === completed) return;
-      
-      const total = sortedLessons.length;
-      const progressPercent = total ? Math.round((completed / total) * 100) : 0;
-      const nextData = {
-        ...enrollmentData,
-        last_lesson_id: selectedLessonId,
-        completed_lessons: completed,
-        total_lessons: total,
-        progress_percent: progressPercent,
-        progress: progressPercent,
-        updated_at: new Date().toISOString(),
-      };
-      progressSyncRef.current = { lessonId: selectedLessonId, completed };
-      
-      // Save to sessionStorage BEFORE updating state to prevent race conditions
-      if (typeof window !== "undefined") {
-        const cacheKey = `course_${courseId}_lesson`;
-        sessionStorage.setItem(cacheKey, String(selectedLessonId));
-      }
-      
-      setEnrollmentData(nextData);
-      try {
-        await apiFetch(
-          `/api/enrollments/${enrollmentId}/`,
-          {
-            method: "PATCH",
-            body: JSON.stringify({ enrollment_data: nextData }),
-          },
-          token
-        );
-      } catch (err) {
-        console.error(err);
-      }
-    };
-    syncProgress();
-  }, [selectedLessonId, currentLessonIndex, token, enrollmentId, sortedLessons.length, courseId, enrollmentData]);
+  const hasNextLesson = currentLessonIndex >= 0 && currentLessonIndex < sortedLessons.length - 1;
   const selectOcularValidationPhase = (phase: OcularValidationPhase) => {
     ocularValidationRef.current ||= new OcularLocalValidationSession();
     setOcularValidationPhase(phase);
@@ -1503,7 +1500,7 @@ export default function CoursePage() {
         cameraId: calibrationCameraIdRef.current || selectedCameraId,
       };
       calibrationActiveRef.current = false;
-      startFrameTimer((EDGE_PROFILES[edgeProfileControllerRef.current?.current || edgeProfile] || EDGE_PROFILES.low).sampleIntervalMs);
+      stopCamera();
       setOcularCalibrationOpen(false);
       setCourseReady(true);
       setCalibrationReuseNotice(null);
@@ -1515,7 +1512,7 @@ export default function CoursePage() {
     }
   };
 
-  const courseAccessReady = !RESEARCH_SESSION_CALIBRATION_REQUIRED || courseReady;
+  const courseAccessReady = enrollmentCompleted || !RESEARCH_SESSION_CALIBRATION_REQUIRED || courseReady;
 
   return (
     <main className="min-h-screen bg-muted">
@@ -1531,25 +1528,25 @@ export default function CoursePage() {
               >
                 <div className="relative">
                   <Camera
-                    className={`h-4 w-4 ${permissionSettings.enableCamera ? "text-success" : "text-muted-foreground"}`}
+                    className={`h-4 w-4 ${cameraRunning ? "text-success" : "text-muted-foreground"}`}
                   />
                   <div
                     className={`absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full ${
-                      permissionSettings.enableCamera ? "bg-success" : "bg-muted-foreground"
+                      cameraRunning ? "bg-success" : "bg-muted-foreground"
                     }`}
                   />
                 </div>
                 <span
-                  className={`text-sm ${permissionSettings.enableCamera ? "text-success" : "text-muted-foreground"}`}
+                  className={`text-sm ${cameraRunning ? "text-success" : "text-muted-foreground"}`}
                 >
-                  {permissionSettings.enableCamera ? "Activa" : "Inactiva"}
+                  {cameraRunning ? "Activa" : "Inactiva"}
                 </span>
                 <SettingsIcon className="h-3 w-3 text-muted-foreground" />
               </button>
             </TooltipTrigger>
             <TooltipContent side="bottom" className="max-w-xs">
               <p className="text-sm">
-                {permissionSettings.enableCamera
+                {cameraRunning
                   ? "Cámara activa. Haz clic para revisar su configuración."
                   : "Cámara inactiva. Haz clic para revisar las decisiones de privacidad."}
               </p>
@@ -1586,6 +1583,7 @@ export default function CoursePage() {
                   value={selectedCameraId}
                   onChange={(event) => {
                     if (event.target.value === selectedCameraId) return;
+                    if (studyStateRef.current === "studying") pauseStudy();
                     stopCamera();
                     calibratedContextRef.current = null;
                     resetOcularValidation();
@@ -1604,7 +1602,7 @@ export default function CoursePage() {
               </label>
             )}
             {[
-              { label: "Cámara", value: permissionSettings.enableCamera },
+              { label: "Cámara activa", value: cameraRunning },
               { label: "Procesamiento local", value: permissionSettings.enableAttentionTracking },
               { label: "Datos derivados", value: permissionSettings.saveAnalytics },
             ].map((item) => (
@@ -1619,6 +1617,7 @@ export default function CoursePage() {
           </div>
           <div className="mt-6 pt-4 border-t">
             <Button variant="outline" size="sm" className="w-full" onClick={() => {
+              if (studyStateRef.current === "studying") pauseStudy();
               setCourseReady(false);
               setPermissionOpen(true);
               setShowCameraSettings(false);
@@ -1641,11 +1640,7 @@ export default function CoursePage() {
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() => {
-                  persistProgressNow();
-                  stopCamera();
-                  router.push("/student");
-                }}
+                onClick={endStudy}
               >
                 <ArrowLeft className="w-4 h-4 mr-2" />
                 Volver
@@ -1661,10 +1656,32 @@ export default function CoursePage() {
               </div>
             </div>
           </div>
+        {!enrollmentCompleted && !permissionOpen && !ocularCalibrationOpen && sessionId !== null && (
+          <section aria-label="Controles de la sesión de estudio" className="mt-3 border-t pt-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button size="sm" onClick={startStudy} disabled={studyStarting || studyState === "studying" || studyState === "ending"}>
+                <Play className="size-4" aria-hidden="true" />
+                {studyStarting ? "Verificando…" : studyState === "paused" ? "Reanudar" : "Iniciar"}
+              </Button>
+              <Button size="sm" variant="outline" onClick={pauseStudy} disabled={studyState !== "studying"}>
+                <Pause className="size-4" aria-hidden="true" /> Pausar
+              </Button>
+              <Button size="sm" variant="outline" onClick={endStudy} disabled={studyState === "ending"}>
+                <Square className="size-4" aria-hidden="true" /> Terminar sesión
+              </Button>
+              <p role="status" className="text-sm text-muted-foreground">
+                {studyState === "studying" ? "Estudio en curso" : studyState === "paused" ? "Sesión en pausa" : studyState === "ending" ? "Guardando y cerrando…" : "Lista para iniciar"}
+              </p>
+            </div>
+            {studyError && <p role="alert" className="mt-2 text-sm text-destructive">{studyError}</p>}
+            {cameraError && <p role="alert" className="mt-2 text-sm text-destructive">{cameraError}</p>}
+          </section>
+        )}
         </div>
       </div>
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        {progressError && <p role="alert" className="mb-4 text-sm text-destructive">{progressError}</p>}
         <div className="grid lg:grid-cols-3 gap-8">
           <div className="lg:col-span-2">
             {loading && <p className="text-sm text-muted-foreground">Cargando contenidos…</p>}
@@ -1819,11 +1836,11 @@ export default function CoursePage() {
                     <div className="flex flex-wrap items-center gap-3">
                       <Button
                         onClick={handleSubmitQuiz}
-                        disabled={quizSubmitted || Object.keys(quizAnswers).length !== currentMaterial.metadata.questions.length}
+                        disabled={enrollmentCompleted || quizSubmitted || Object.keys(quizAnswers).length !== currentMaterial.metadata.questions.length}
                       >
                         Enviar evaluación
                       </Button>
-                      <Button variant="outline" onClick={() => router.push("/student")}>
+                      <Button variant="outline" onClick={endStudy}>
                         Volver al inicio
                       </Button>
                       {quizScore !== null && (
@@ -1883,7 +1900,7 @@ export default function CoursePage() {
                       group.lessons.map((lesson) => (
                         <button
                           key={lesson.id}
-                          onClick={() => setSelectedLessonId(lesson.id)}
+                          onClick={() => selectLesson(lesson.id)}
                           className={`w-full p-4 text-left transition-colors hover:bg-muted ${
                             lesson.id === selectedLessonId ? "bg-primary/10" : ""
                           }`}
@@ -1929,8 +1946,8 @@ export default function CoursePage() {
               </div>
 
               <div className="border-t bg-muted p-6">
-                <Button className="w-full" onClick={goToNextLesson} disabled={!hasNextLesson}>
-                  {hasNextLesson ? "Siguiente lección" : "Completado"}
+                <Button className="w-full" onClick={goToNextLesson} disabled={!selectedLessonId || (!hasNextLesson && completedLessonIds.includes(selectedLessonId)) || (currentMaterial?.materialType === "test" && !completedLessonIds.includes(selectedLessonId))}>
+                  {hasNextLesson ? "Completar y avanzar" : selectedLessonId && completedLessonIds.includes(selectedLessonId) ? "Completada" : "Marcar como completada"}
                 </Button>
               </div>
             </div>
@@ -2016,7 +2033,7 @@ export default function CoursePage() {
               Curso completado
             </DialogTitle>
             <DialogDescription>
-              Has finalizado el examen final. Tu curso queda marcado como completado.
+              Todas tus lecciones quedaron marcadas como completadas.
             </DialogDescription>
           </DialogHeader>
           <div className="rounded-lg border border-success/30 bg-success/10 px-4 py-3 text-sm text-foreground">
@@ -2026,7 +2043,7 @@ export default function CoursePage() {
             <Button variant="outline" onClick={() => setCourseCompletedOpen(false)}>
               Cerrar
             </Button>
-            <Button onClick={() => router.push("/student")}>Ir al panel</Button>
+            <Button onClick={endStudy}>Ir al panel</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

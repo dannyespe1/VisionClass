@@ -74,7 +74,10 @@ test("course capture has no image upload path and includes compatibility recover
   assert.equal(source.includes("toBlob("), false);
   assert.match(source, /enumerateDevices\(\)/);
   assert.match(source, /document\.visibilityState === "hidden"/);
-  assert.match(source, /else if \(permissionSettings\.enableCamera\)/);
+  assert.match(source, /if \(studyStateRef\.current === "studying"\) setStudyPhase\("paused"\)/);
+  assert.match(source, /else if \(calibrationActiveRef\.current && permissionSettings\.enableCamera\)/);
+  assert.match(source, /if \(!calibrating && studyStateRef\.current !== "studying"\) return/);
+  assert.match(source, /&& hasFullStudyWindow/);
   assert.match(source, /browserFamilyFromUserAgent/);
   assert.match(source, /generation !== cameraGenerationRef\.current/);
 });

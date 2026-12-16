@@ -103,7 +103,7 @@ export function InicioSection({ onCourseSelect }: InicioSectionProps) {
           const lastLessonId = data.last_lesson_id;
           const lastIndex = courseLessons.findIndex((l) => l.id === lastLessonId);
           const nextLesson =
-            (lastIndex >= 0 ? courseLessons[lastIndex + 1]?.title : courseLessons[0]?.title) ||
+            (lastIndex >= 0 ? courseLessons[lastIndex]?.title : courseLessons[0]?.title) ||
             meta.modules?.[0]?.name ||
             "Contenido inicial";
           return {
@@ -248,7 +248,7 @@ export function InicioSection({ onCourseSelect }: InicioSectionProps) {
                 </div>
 
                 <div className="mb-4 rounded-lg bg-muted p-3">
-                  <div className="mb-1 text-sm text-muted-foreground">Siguiente lección:</div>
+                  <div className="mb-1 text-sm text-muted-foreground">Retomar desde:</div>
                   <div className="text-sm">{course.nextLesson}</div>
                 </div>
 
@@ -324,7 +324,7 @@ export function InicioSection({ onCourseSelect }: InicioSectionProps) {
 
                   <div className="flex items-center justify-between">
                     <div className="text-sm text-muted-foreground">
-                      Siguiente: <span className="text-foreground">{course.nextLesson}</span>
+                      Retomar: <span className="text-foreground">{course.nextLesson}</span>
                     </div>
                     <div className="flex items-center gap-2">
                       <Button onClick={() => onCourseSelect(course.id)}>Continuar</Button>

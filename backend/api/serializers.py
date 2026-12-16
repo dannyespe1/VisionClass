@@ -4,7 +4,7 @@ from rest_framework import serializers
 from django.http import HttpRequest, HttpResponseBadRequest
 from django.urls import NoReverseMatch, reverse
 from django.contrib.auth import get_user_model as get_auth_user_model
-from django.db import IntegrityError
+from django.db import IntegrityError, transaction
 from requests.exceptions import HTTPError
 from allauth.account import app_settings as allauth_account_settings
 from allauth.socialaccount.helpers import complete_social_login
@@ -15,6 +15,7 @@ import json
 from datetime import timedelta
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 from django.utils import timezone
+from .course_progress import merge_lesson_progress
 from .event_contract import validate_attention_event_v2
 from .quiz_contract import QuizContractError, normalize_quiz_metadata, public_quiz_metadata
 
@@ -378,6 +379,15 @@ class EnrollmentSerializer(serializers.ModelSerializer):
         model = Enrollment
         fields = ['id', 'user', 'course', 'course_id', 'status', 'enrollment_data', 'created_at']
         read_only_fields = ['id', 'user', 'course', 'created_at']
+
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        instance = Enrollment.objects.select_for_update().get(pk=instance.pk)
+        changes = validated_data.get("enrollment_data")
+        if isinstance(changes, dict):
+            validated_data["enrollment_data"] = merge_lesson_progress(instance, changes)
+        return super().update(instance, validated_data)
 
 
 class SessionSerializer(serializers.ModelSerializer):

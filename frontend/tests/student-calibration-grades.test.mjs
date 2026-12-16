@@ -10,7 +10,7 @@ const gradeReport = await readFile(new URL("../app/instructor/components/GradeRe
 
 test("course waits for the separate calibration flow before recording content", () => {
   assert.match(coursePage, /const \[permissionOpen, setPermissionOpen\] = useState\(true\)/);
-  assert.match(coursePage, /!courseReady \|\| permissionOpen \|\| ocularCalibrationOpen/);
+  assert.match(coursePage, /!courseReady \|\| permissionOpen \|\| ocularCalibrationOpen \|\| studyState !== "studying"/);
   assert.match(coursePage, /<OcularCalibrationScreen/);
   assert.match(calibrationScreen, /Paso previo al curso/);
   assert.match(calibrationScreen, /Iniciar curso/);
@@ -18,7 +18,7 @@ test("course waits for the separate calibration flow before recording content", 
   assert.match(calibrationScreen, /Objetivo visual/);
   assert.match(coursePage, /RESEARCH_SESSION_CALIBRATION_REQUIRED/);
   assert.match(coursePage, /\/api\/research-calibrations\//);
-  assert.match(coursePage, /const courseAccessReady = !RESEARCH_SESSION_CALIBRATION_REQUIRED \|\| courseReady/);
+  assert.match(coursePage, /const courseAccessReady = enrollmentCompleted \|\| !RESEARCH_SESSION_CALIBRATION_REQUIRED \|\| courseReady/);
   assert.match(coursePage, /data-testid="course-access-gate"/);
   assert.match(coursePage, /\{courseAccessReady \? \(/);
 });

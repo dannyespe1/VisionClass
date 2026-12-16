@@ -15,10 +15,10 @@ export function SectionHeader({
 
   return (
     <div className={`flex max-w-3xl flex-col ${alignment}`}>
-      <span className="text-xs font-bold uppercase tracking-[0.16em] text-aten-primary sm:text-sm">
+      <span className="text-xs font-extrabold uppercase tracking-[0.12em] text-primary">
         {eyebrow}
       </span>
-      <h2 className="mt-3 text-3xl font-bold tracking-[-0.03em] text-aten-text sm:text-4xl">
+      <h2 className="mt-3 text-balance text-3xl font-extrabold leading-tight tracking-[-0.055em] text-foreground sm:text-5xl">
         {title}
       </h2>
       {subtitle && (

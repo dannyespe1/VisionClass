@@ -7,7 +7,7 @@ const useCaseIcons: LucideIcon[] = [BookOpenCheck, FlaskConical, Building2];
 
 export function UseCasesSection() {
   return (
-    <section id="casos-de-uso" className="scroll-mt-16 bg-white py-12 md:py-20">
+    <section id="casos-de-uso" className="scroll-mt-16 bg-background py-12 md:py-20">
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
         <SectionHeader eyebrow={useCases.eyebrow} title={useCases.title} align="center" />
 
@@ -15,7 +15,7 @@ export function UseCasesSection() {
           {useCases.cards.map((card, index) => {
             const Icon = useCaseIcons[index];
             return (
-              <article key={card.title} className="rounded-xl border border-border bg-card p-6 shadow-sm">
+              <article key={card.title} className="rounded-xl border border-border bg-card p-6">
                 <span className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-aten-secondary/10 text-aten-secondary">
                   <Icon className="h-6 w-6" aria-hidden="true" />
                 </span>

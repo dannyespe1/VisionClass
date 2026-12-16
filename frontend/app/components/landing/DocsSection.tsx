@@ -8,7 +8,7 @@ const docIcons: LucideIcon[] = [BookOpen, Shield, Lock, FileText, LogIn, Github]
 
 export function DocsSection() {
   return (
-    <section id="recursos" className="scroll-mt-16 bg-muted/30 py-12 md:py-20">
+    <section id="recursos" className="scroll-mt-16 bg-muted py-12 md:py-20">
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
         <SectionHeader eyebrow={docs.eyebrow} title={docs.title} align="center" />
 
@@ -21,7 +21,7 @@ export function DocsSection() {
                 href={item.href}
                 target={item.external ? "_blank" : undefined}
                 rel={item.external ? "noreferrer" : undefined}
-                className="group flex items-center gap-4 rounded-xl border border-border bg-card p-5 transition-all hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                className="group flex items-center gap-4 rounded-xl border border-border bg-card p-5 transition-colors hover:border-primary/50 hover:bg-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
               >
                 <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
                   <Icon className="h-5 w-5" aria-hidden="true" />

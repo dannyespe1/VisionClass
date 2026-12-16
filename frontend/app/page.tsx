@@ -1,3 +1,4 @@
+import { SessionStory } from "@/app/components/landing/SessionStory";
 import { DocsSection } from "@/app/components/landing/DocsSection";
 import { FinalCTA } from "@/app/components/landing/FinalCTA";
 import { Hero } from "@/app/components/landing/Hero";
@@ -22,6 +23,7 @@ export default function Page() {
       <LandingHeader />
       <main id="contenido-principal">
         <Hero />
+        <SessionStory />
         <PreparationSection />
         <HowItWorks />
         <WhatItDoes />

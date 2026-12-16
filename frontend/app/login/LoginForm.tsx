@@ -5,11 +5,27 @@ import { Button } from "@/app/ui/button";
 import { Input } from "@/app/ui/input";
 import { Label } from "@/app/ui/label";
 import { Eye, EyeOff, AlertCircle } from "lucide-react";
-import { Alert, AlertDescription } from "@/app/ui/alert";
+import { Alert, AlertDescription, AlertTitle } from "@/app/ui/alert";
 import { useAuth } from "../context/AuthContext";
+import { ApiStatusError } from "../lib/api";
 
 interface LoginFormProps {
-  onSuccess: (token: string) => void;
+  onSuccess: (token: string) => void | Promise<void>;
+}
+
+function loginErrorMessage(error: unknown) {
+  if (error instanceof ApiStatusError) {
+    if ([400, 401, 403].includes(error.status)) {
+      return "Revisa tu correo y contraseña e inténtalo de nuevo.";
+    }
+    if (error.status === 429) {
+      return "Hiciste demasiados intentos. Espera unos minutos y vuelve a intentarlo.";
+    }
+  }
+  if (error instanceof TypeError) {
+    return "No pudimos conectar con AtenDynex. Revisa tu conexión e inténtalo de nuevo.";
+  }
+  return "Inténtalo de nuevo en unos minutos.";
 }
 
 export function LoginForm({ onSuccess }: LoginFormProps) {
@@ -30,10 +46,9 @@ export function LoginForm({ onSuccess }: LoginFormProps) {
     setIsLoading(true);
     try {
       const accessToken = await login(username, password);
-      if (onSuccess) onSuccess(accessToken);
+      await onSuccess(accessToken);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "No se pudo iniciar sesión.";
-      setError(msg);
+      setError(loginErrorMessage(err));
     } finally {
       setIsLoading(false);
     }
@@ -42,8 +57,9 @@ export function LoginForm({ onSuccess }: LoginFormProps) {
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
       {error && (
-        <Alert variant="destructive" role="alert">
+        <Alert variant="destructive" className="border-destructive/25 bg-destructive/5 py-4">
           <AlertCircle className="h-4 w-4" aria-hidden="true" />
+          <AlertTitle className="font-semibold">No se pudo iniciar sesión</AlertTitle>
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}

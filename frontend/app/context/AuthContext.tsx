@@ -24,6 +24,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = async (username: string, password: string) => {
     const data = await apiFetch<{ access: string; refresh: string }>("/api/auth/token/", {
+      suppressErrorBody: true,
       method: "POST",
       body: JSON.stringify({ username, password }),
     });

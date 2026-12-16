@@ -9,7 +9,7 @@ export function PreparationSection() {
   return (
     <section
       id="preparacion"
-      className="scroll-mt-16 border-b border-aten-border bg-gradient-to-b from-indigo-50/60 to-white py-14 md:py-20"
+      className="scroll-mt-16 border-b border-aten-border bg-muted py-14 md:py-20"
     >
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
         <SectionHeader
@@ -26,11 +26,11 @@ export function PreparationSection() {
               return (
                 <li
                   key={step.title}
-                  className="flex gap-4 rounded-2xl border border-aten-border bg-white p-5 shadow-sm transition-shadow hover:shadow-md"
+                  className="flex gap-4 rounded-xl border border-aten-border bg-card p-5"
                 >
                   <span className="relative inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-aten-primary text-white">
                     <Icon className="h-5 w-5" aria-hidden="true" />
-                    <span className="absolute -right-1.5 -top-1.5 inline-flex h-5 w-5 items-center justify-center rounded-full bg-white text-[0.65rem] font-bold text-aten-primary ring-1 ring-indigo-200">
+                    <span className="absolute -right-1.5 -top-1.5 inline-flex h-5 w-5 items-center justify-center rounded-full bg-white text-[0.65rem] font-bold text-aten-primary ring-1 ring-border">
                       {index + 1}
                     </span>
                   </span>
@@ -43,22 +43,22 @@ export function PreparationSection() {
             })}
           </ol>
 
-          <aside className="flex flex-col rounded-2xl border border-amber-200 bg-amber-50/70 p-6">
+          <aside className="flex flex-col rounded-xl border border-border bg-background p-6">
             <div className="flex items-center gap-3">
-              <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-white text-amber-600 ring-1 ring-amber-200">
+              <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-white text-primary ring-1 ring-border">
                 <Ban className="h-5 w-5" aria-hidden="true" />
               </span>
               <h3 className="text-lg font-bold text-aten-text">{preparation.avoidTitle}</h3>
             </div>
             <ul className="mt-5 space-y-3">
               {preparation.avoid.map((item) => (
-                <li key={item} className="flex gap-3 text-sm leading-6 text-amber-950">
-                  <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" aria-hidden="true" />
+                <li key={item} className="flex gap-3 text-sm leading-6 text-foreground">
+                  <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-primary" aria-hidden="true" />
                   <span>{item}</span>
                 </li>
               ))}
             </ul>
-            <p className="mt-auto pt-6 text-sm leading-6 text-amber-900/80">
+            <p className="mt-auto pt-6 text-sm leading-6 text-muted-foreground">
               Si aparece «La señal no fue estable», se debe pulsar <strong>Repetir</strong> y revisar la luz y la postura
               antes de volver a intentarlo.
             </p>

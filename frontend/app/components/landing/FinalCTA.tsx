@@ -4,9 +4,9 @@ import { finalCta } from "./content";
 
 export function FinalCTA() {
   return (
-    <section id="evaluacion" className="scroll-mt-16 bg-white py-12 md:py-20">
+    <section id="evaluacion" className="scroll-mt-16 bg-background py-12 md:py-20">
       <div className="mx-auto grid max-w-6xl gap-5 px-4 sm:px-6 lg:grid-cols-[1.4fr_1fr] lg:px-8">
-        <div className="overflow-hidden rounded-2xl bg-primary px-6 py-10 text-primary-foreground shadow-[0_24px_70px_rgba(79,70,229,0.22)] sm:px-10 md:py-12">
+        <div className="overflow-hidden rounded-xl bg-aten-bg-dark px-6 py-10 text-white sm:px-10 md:py-12">
           <span className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-white/15">
             <LogIn className="h-5 w-5" aria-hidden="true" />
           </span>
@@ -15,7 +15,7 @@ export function FinalCTA() {
           <div className="mt-7 flex flex-col gap-3 sm:flex-row">
             <Link
               href={finalCta.participantHref}
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-white px-5 py-3.5 text-sm font-semibold text-primary shadow-sm transition-colors hover:bg-indigo-50 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white"
+              className="inline-flex items-center justify-center gap-2 rounded-md bg-[var(--site-lime)] px-5 py-3.5 text-sm font-semibold text-foreground transition-colors hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white"
             >
               {finalCta.participantButton}
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -29,7 +29,7 @@ export function FinalCTA() {
           </div>
         </div>
 
-        <div className="flex flex-col rounded-2xl border border-border bg-muted/40 p-6 sm:p-8">
+        <div className="flex flex-col rounded-xl border border-border bg-muted/40 p-6 sm:p-8">
           <span className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-white text-primary ring-1 ring-border">
             <Building2 className="h-5 w-5" aria-hidden="true" />
           </span>

@@ -1,3 +1,4 @@
+import styles from "@/app/components/landing/PublicSite.module.css";
 import { SessionStory } from "@/app/components/landing/SessionStory";
 import { DocsSection } from "@/app/components/landing/DocsSection";
 import { FinalCTA } from "@/app/components/landing/FinalCTA";
@@ -13,15 +14,9 @@ import { WhatItDoes } from "@/app/components/landing/WhatItDoes";
 
 export default function Page() {
   return (
-    <>
-      <a
-        href="#contenido-principal"
-        className="sr-only z-[60] rounded-lg bg-white px-4 py-2 text-aten-text focus:not-sr-only focus:fixed focus:left-4 focus:top-4"
-      >
-        Saltar al contenido
-      </a>
-      <LandingHeader />
-      <main id="contenido-principal">
+    <div className={styles.site}>
+      <LandingHeader onHome />
+      <main id="contenido-principal" tabIndex={-1}>
         <Hero />
         <SessionStory />
         <PreparationSection />
@@ -34,6 +29,6 @@ export default function Page() {
         <FinalCTA />
       </main>
       <LandingFooter />
-    </>
+    </div>
   );
 }

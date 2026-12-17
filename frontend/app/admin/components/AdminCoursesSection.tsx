@@ -1,6 +1,6 @@
 "use client";
 
-import { Edit, Plus, Search, Trash2, Users } from "lucide-react";
+import { Edit, Plus, Search, Users } from "lucide-react";
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
 import type { AdminCourse } from "../types";
@@ -10,7 +10,8 @@ type Props = {
   searchQuery: string;
   onSearchChange: (value: string) => void;
   onToggleStatus: (id: number) => void;
-  onDelete: (id: number) => void;
+  onEdit: (course: AdminCourse) => void;
+  pendingCourseId: number | null;
   onCreate: () => void;
 };
 
@@ -19,7 +20,8 @@ export function AdminCoursesSection({
   searchQuery,
   onSearchChange,
   onToggleStatus,
-  onDelete,
+  onEdit,
+  pendingCourseId,
   onCreate,
 }: Props) {
   const filteredCourses = courses.filter((course) => {
@@ -85,28 +87,23 @@ export function AdminCoursesSection({
                 <td className="py-4 px-6">
                   <button
                     onClick={() => onToggleStatus(course.id)}
-                    aria-label={`${course.status === "active" ? "Desactivar" : "Activar"} curso ${course.title}`}
+                    disabled={pendingCourseId !== null}
+                    aria-label={`${course.status === "active" ? "Archivar" : "Restaurar"} curso ${course.title}`}
                     className={`px-3 py-1 rounded-full text-sm ${
                       course.status === "active" ? "bg-success/10 text-success" : "bg-destructive/10 text-destructive"
                     }`}
                   >
-                    {course.status === "active" ? "Activo" : "Inactivo"}
+                    {course.status === "active" ? "Activo" : "Archivado"}
                   </button>
                 </td>
                 <td className="py-4 px-6">
                   <div className="flex items-center justify-end gap-2">
                     <button
+                      onClick={() => onEdit(course)}
                       aria-label={`Editar curso ${course.title}`}
                       className="p-2 hover:bg-muted rounded-lg transition-colors"
                     >
                       <Edit className="w-4 h-4 text-muted-foreground" />
-                    </button>
-                    <button
-                      onClick={() => onDelete(course.id)}
-                      aria-label={`Eliminar curso ${course.title}`}
-                      className="p-2 hover:bg-destructive/10 rounded-lg transition-colors"
-                    >
-                      <Trash2 className="w-4 h-4 text-destructive" />
                     </button>
                   </div>
                 </td>

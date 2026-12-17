@@ -8,7 +8,7 @@ const requirementIcons: LucideIcon[] = [Globe2, LockKeyhole, Camera, CheckCircle
 
 export function RequirementsSection() {
   return (
-    <section id="requisitos" className="scroll-mt-16 bg-muted/30 py-12 md:py-20">
+    <section id="requisitos" className="scroll-mt-16 bg-muted py-12 md:py-20">
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
         <SectionHeader eyebrow={requirements.eyebrow} title={requirements.title} />
 

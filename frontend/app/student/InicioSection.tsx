@@ -62,7 +62,7 @@ export function InicioSection({ onCourseSelect }: InicioSectionProps) {
           apiFetch<CourseModuleApi[]>("/api/course-modules/", {}, token),
           apiFetch<CourseLessonApi[]>("/api/course-lessons/", {}, token),
         ]);
-        const filtered = (enrollments || []).filter((e) => Boolean(e.course));
+        const filtered = (enrollments || []).filter((e) => e.course?.is_active);
         const modules: ModuleItem[] = (modulesData || [])
           .filter((m) => Boolean(m.course))
           .map((m) => ({

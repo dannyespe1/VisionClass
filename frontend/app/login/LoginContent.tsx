@@ -107,13 +107,13 @@ export function LoginContent() {
   }, [oauthLoading, redirectUri, routeByRole, searchParams, setTokenValue]);
 
   return (
-    <div className="min-h-screen flex bg-slate-50 lg:bg-white">
+    <div className="min-h-screen flex bg-background">
       <main id="contenido-principal" className="flex-1 flex items-center justify-center p-4 sm:p-8">
-        <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-sm ring-1 ring-slate-200 sm:p-8 lg:p-0 lg:shadow-none lg:ring-0">
+        <div className="w-full max-w-md rounded-xl bg-card p-6 ring-1 ring-border sm:p-8 lg:bg-transparent lg:p-0 lg:ring-0">
           <button
             type="button"
             onClick={handleBack}
-            className="flex items-center gap-2 rounded-lg text-sm font-medium text-slate-600 hover:text-slate-900 mb-6 transition-colors"
+            className="flex items-center gap-2 rounded-lg text-sm font-medium text-muted-foreground hover:text-foreground mb-6 transition-colors"
           >
             <ArrowLeft className="w-4 h-4" aria-hidden="true" />
             Volver al inicio
@@ -131,8 +131,8 @@ export function LoginContent() {
               />
             </div>
 
-            <h1 className="text-3xl font-semibold tracking-tight text-slate-900 mb-2">Bienvenido</h1>
-            <p className="text-slate-600">Accede a tu plataforma educativa con procesamiento local de señales visuales.</p>
+            <h1 className="text-3xl font-semibold tracking-tight text-foreground mb-2">Bienvenido</h1>
+            <p className="text-muted-foreground">Accede a tu plataforma educativa con procesamiento local de señales visuales.</p>
           </div>
 
           {searchParams.get("sesion") === "expirada" && (
@@ -145,14 +145,14 @@ export function LoginContent() {
 
           <div className="mt-6 space-y-3">
             <div className="flex items-center gap-3">
-              <span className="h-px flex-1 bg-slate-200" aria-hidden="true" />
-              <span className="text-xs uppercase tracking-[0.25em] text-slate-500">o</span>
-              <span className="h-px flex-1 bg-slate-200" aria-hidden="true" />
+              <span className="h-px flex-1 bg-border" aria-hidden="true" />
+              <span className="text-xs uppercase tracking-[0.25em] text-muted-foreground">o</span>
+              <span className="h-px flex-1 bg-border" aria-hidden="true" />
             </div>
             <Button
               type="button"
               variant="outline"
-              className="w-full h-12 rounded-xl border border-gray-200 bg-white text-gray-700 shadow-sm transition hover:-translate-y-0.5 hover:bg-gray-50 hover:shadow-md disabled:opacity-50"
+              className="w-full h-12 rounded-md border border-border bg-card text-foreground transition-colors hover:bg-muted disabled:opacity-50"
               disabled={!googleAuthUrl || oauthLoading}
               onClick={() => {
                 if (!googleAuthUrl) {
@@ -177,67 +177,62 @@ export function LoginContent() {
             )}
           </div>
 
-          <div className="mt-8 pt-6 border-t border-slate-200">
-            <p className="text-sm text-slate-600 text-center">
+          <div className="mt-8 pt-6 border-t border-border">
+            <p className="text-sm text-muted-foreground text-center">
               ¿No tienes una cuenta?{" "}
-              <Link href="/#contacto" className="font-medium text-indigo-700 underline-offset-4 hover:underline">
-                Contacta con tu institución
+              <Link href="/documentacion#soporte" className="font-medium text-primary underline-offset-4 hover:underline">
+                Consulta el soporte
               </Link>
             </p>
-            <p className="mt-3 text-xs text-slate-500 text-center">
+            <p className="mt-3 text-xs text-muted-foreground text-center">
               Al continuar aceptas los{" "}
-              <Link href="/terminos" className="underline underline-offset-2 hover:text-slate-700">términos de uso</Link> y la{" "}
-              <Link href="/privacidad" className="underline underline-offset-2 hover:text-slate-700">política de privacidad</Link>.
+              <Link href="/terminos" className="underline underline-offset-2 hover:text-foreground">términos de uso</Link> y la{" "}
+              <Link href="/privacidad" className="underline underline-offset-2 hover:text-foreground">política de privacidad</Link>.
             </p>
           </div>
         </div>
       </main>
 
-      <aside className="hidden lg:flex flex-1 bg-gradient-to-br from-indigo-700 via-indigo-600 to-slate-900 p-12 xl:p-16 flex-col justify-center text-white relative overflow-hidden">
-        <div
-          className="absolute inset-0 opacity-[0.12] [background-image:radial-gradient(circle_at_1px_1px,white_1px,transparent_0)] [background-size:24px_24px]"
-          aria-hidden="true"
-        />
-        <div className="absolute -right-24 -top-24 h-96 w-96 rounded-full bg-cyan-400/30 blur-3xl" aria-hidden="true" />
-
-        <div className="relative z-10 max-w-lg">
-          <p className="text-sm font-semibold uppercase tracking-wide text-cyan-200">Antes de empezar</p>
-          <h2 className="mt-2 text-3xl font-semibold leading-tight">Tu sesión en 3 pasos</h2>
-          <p className="mt-3 mb-8 text-indigo-100">
+      <aside className="hidden lg:flex flex-1 bg-aten-bg-dark px-10 py-12 xl:px-16 flex-col justify-center text-white relative overflow-hidden">
+        <div className="mx-auto w-full max-w-lg">
+          <div className="relative mb-7 aspect-[2.8] overflow-hidden rounded-lg border border-white/20">
+            <Image src="/landing/campus-actividad.webp" alt="" fill sizes="(max-width: 1023px) 1px, 32rem" className="object-cover" />
+          </div>
+          <p className="text-sm font-semibold uppercase tracking-wide text-[color:var(--site-lime)]">Antes de empezar</p>
+          <h2 className="mt-2 text-4xl font-extrabold leading-tight tracking-[-0.05em]">Tu sesión en 3 pasos</h2>
+          <p className="mt-3 mb-8 text-[color:var(--site-navy-muted)]">
             Después de iniciar sesión, el curso te guiará. Ten esto listo para avanzar sin repetir la calibración.
           </p>
-          <ol className="space-y-4">
+          <ol>
             {[
               { icon: Shield, title: "Acepta el consentimiento", text: "Lee las finalidades y autoriza el uso local de la cámara." },
               { icon: Eye, title: "Calibra con buena luz", text: "Luz de frente, rostro centrado y cabeza quieta; mueve solo los ojos." },
               { icon: Waypoints, title: "Sigue tu curso", text: "Lecturas, videos y evaluación. La imagen se procesa en tu navegador." },
             ].map(({ icon: Icon, title, text }, index) => (
-              <li key={title} className="flex items-start gap-4 rounded-2xl bg-white/10 p-4 ring-1 ring-white/15 backdrop-blur-sm">
-                <span className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white text-indigo-700">
+              <li key={title} className="flex items-start gap-4 border-b border-white/15 py-3">
+                <span className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white text-primary">
                   <Icon className="h-5 w-5" aria-hidden="true" />
-                  <span className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-cyan-300 text-[0.65rem] font-bold text-indigo-900">
+                  <span className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-[var(--site-lime)] text-[0.65rem] font-bold text-foreground">
                     {index + 1}
                   </span>
                 </span>
                 <div>
                   <h3 className="text-base font-semibold">{title}</h3>
-                  <p className="mt-0.5 text-sm text-indigo-100">{text}</p>
+                  <p className="mt-0.5 text-sm text-[color:var(--site-navy-muted)]">{text}</p>
                 </div>
               </li>
             ))}
           </ol>
           <Link
             href="/#preparacion"
-            className="mt-8 inline-flex items-center gap-2 rounded-lg text-sm font-semibold text-cyan-200 underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+            className="mt-8 inline-flex items-center gap-2 rounded-lg text-sm font-semibold text-[color:var(--site-lime)] underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
           >
             Ver la guía completa de preparación →
           </Link>
-          <p className="mt-6 text-xs text-indigo-200/80">
+          <p className="mt-6 text-xs text-[color:var(--site-navy-muted)]">
             Evidencia observable, no medición directa de la atención. Resultados sujetos a revisión humana.
           </p>
         </div>
-
-        {/* TODO(pr-branding): agregar testimonio verificado con autorización escrita */}
       </aside>
     </div>
   );

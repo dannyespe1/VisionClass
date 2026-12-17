@@ -1,0 +1,65 @@
+.site {
+  --site-paper: #f8f5ed;
+  --site-surface: #fffef9;
+  --site-soft: #f0ecdf;
+  --site-ink: #161933;
+  --site-muted: #353953;
+  --site-line: #cdc6b5;
+  --site-blue: #2639de;
+  --site-blue-hover: #1729b5;
+  --site-navy: #18214f;
+  --site-navy-muted: #e3e7ff;
+  --site-lime: #ecfa70;
+  --aten-primary: var(--site-blue);
+  --aten-primary-hover: var(--site-blue-hover);
+  --aten-secondary: var(--site-blue);
+  --aten-text: var(--site-ink);
+  --aten-text-muted: var(--site-muted);
+  --aten-border: var(--site-line);
+  --aten-bg-dark: var(--site-navy);
+  --primary: var(--site-blue);
+  --primary-foreground: white;
+  --ring: var(--site-blue);
+  --foreground: var(--site-ink);
+  --card: var(--site-surface);
+  --background: var(--site-paper);
+  --muted: var(--site-soft);
+  --muted-foreground: var(--site-muted);
+  --border: var(--site-line);
+  --input: var(--site-line);
+  --input-background: var(--site-surface);
+  background: var(--site-paper);
+  color: var(--site-ink);
+}
+
+.inverse {
+  background-color: var(--site-navy);
+  color: var(--site-surface);
+}
+
+.site .inverse :is(a, button):focus-visible {
+  outline: 2px solid var(--site-lime);
+  outline-offset: 4px;
+}
+
+.documentIntro {
+  border-bottom: 1px solid var(--site-line);
+  padding-block: clamp(2rem, 5vw, 4rem);
+}
+
+.documentIntro h1 {
+  max-width: 20ch;
+  margin-block: .7rem 1rem;
+  font-size: clamp(2.55rem, 6vw, 5rem);
+  line-height: 1;
+  font-weight: 800;
+  letter-spacing: -.055em;
+  word-spacing: .035em;
+  text-wrap: balance;
+}
+
+.documentIntro p {
+  max-width: 66ch;
+  color: var(--site-muted);
+  line-height: 1.7;
+}

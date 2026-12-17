@@ -90,17 +90,14 @@ export function LoginContent() {
       setOauthError(null);
       try {
         const data = await apiFetch<{ access: string; refresh: string }>("/api/auth/google/", {
+          suppressErrorBody: true,
           method: "POST",
           body: JSON.stringify({ code, redirect_uri: redirectUri }),
         });
         setTokenValue(data.access);
         await routeByRole(data.access);
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : "No se pudo autenticar con Google.";
-        console.error("❌ Error en OAuth:", msg);
-        setOauthError(msg);
-        // Reset para reintentar
-        oauthStartedRef.current = false;
+      } catch {
+        setOauthError("No pudimos iniciar sesión con Google. Vuelve a abrir la página de acceso para intentarlo de nuevo o usa tu correo y contraseña.");
       } finally {
         setOauthLoading(false);
       }
@@ -156,7 +153,7 @@ export function LoginContent() {
               type="button"
               variant="outline"
               className="w-full h-12 rounded-md border border-border bg-card text-foreground transition-colors hover:bg-muted disabled:opacity-50"
-              disabled={!googleAuthUrl || oauthLoading || !!oauthError}
+              disabled={!googleAuthUrl || oauthLoading}
               onClick={() => {
                 if (!googleAuthUrl) {
                   setOauthError("El acceso con Google no está configurado en este entorno.");

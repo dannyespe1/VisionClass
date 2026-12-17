@@ -75,6 +75,9 @@ export default function AdminPage() {
 
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [courses, setCourses] = useState<AdminCourse[]>([]);
+  const [courseEdit, setCourseEdit] = useState<(AdminCourse & { instructorEmail: string }) | null>(null);
+  const [courseError, setCourseError] = useState("");
+  const [pendingCourseId, setPendingCourseId] = useState<number | null>(null);
   const [analyticsData, setAnalyticsData] = useState<AdminAnalyticsData>({
     faculty_metrics: [],
     institutional_trend: [],
@@ -167,15 +170,6 @@ export default function AdminPage() {
     }
   };
 
-  const deleteCourse = (id: number) => {
-    if (!token) return;
-    if (!confirm("¿Estás seguro de que quieres eliminar este curso?")) return;
-    apiFetch(`/api/admin/courses/${id}/`, { method: "DELETE" }, token)
-      .then(() => setCourses((prev) => prev.filter((c) => c.id !== id)))
-      .then(() => loadOverview(token))
-      .catch((err) => console.warn("No se pudo eliminar curso", err));
-  };
-
   const toggleUserStatus = (id: number) => {
     if (!token) return;
     const target = users.find((user) => user.id === id);
@@ -192,20 +186,29 @@ export default function AdminPage() {
       .catch((err) => console.warn("No se pudo actualizar usuario", err));
   };
 
+  const updateCourse = async (id: number, changes: Record<string, string>) => {
+    if (!token || pendingCourseId !== null) return false;
+    setCourseError("");
+    setPendingCourseId(id);
+    try {
+      const updated = await apiFetch<AdminCourse>(`/api/admin/courses/${id}/`, {
+        method: "PATCH",
+        body: JSON.stringify(changes),
+      }, token);
+      setCourses((previous) => previous.map((course) => course.id === id ? updated : course));
+      void loadOverview(token).catch(() => undefined);
+      return true;
+    } catch {
+      setCourseError("No se pudo guardar el curso. Revisa los datos e inténtalo de nuevo.");
+      return false;
+    } finally {
+      setPendingCourseId(null);
+    }
+  };
+
   const toggleCourseStatus = (id: number) => {
-    if (!token) return;
     const target = courses.find((course) => course.id === id);
-    if (!target) return;
-    const nextStatus = target.status === "active" ? "inactive" : "active";
-    apiFetch<AdminCourse>(`/api/admin/courses/${id}/`, {
-      method: "PATCH",
-      body: JSON.stringify({ status: nextStatus }),
-    }, token)
-      .then((updated) =>
-        setCourses((prev) => prev.map((course) => (course.id === id ? { ...course, ...updated } : course)))
-      )
-      .then(() => loadOverview(token))
-      .catch((err) => console.warn("No se pudo actualizar curso", err));
+    if (target) void updateCourse(id, { status: target.status === "active" ? "inactive" : "active" });
   };
 
   const openCreateModal = () => {
@@ -398,7 +401,11 @@ export default function AdminPage() {
             searchQuery={searchQuery}
             onSearchChange={setSearchQuery}
             onToggleStatus={toggleCourseStatus}
-            onDelete={deleteCourse}
+            pendingCourseId={pendingCourseId}
+            onEdit={(course) => {
+              setCourseError("");
+              setCourseEdit({ ...course, instructorEmail: "" });
+            }}
             onCreate={handleCreateCourse}
           />
         )}
@@ -411,6 +418,58 @@ export default function AdminPage() {
           />
         )}
       </div>
+
+      {courseError && !courseEdit && currentView === "cursos" && (
+        <p role="alert" className="px-6 py-3 text-sm text-destructive">{courseError}</p>
+      )}
+
+      <Dialog open={courseEdit !== null} onOpenChange={(open) => {
+        if (!open && pendingCourseId === null) {
+          setCourseEdit(null);
+          setCourseError("");
+        }
+      }}>
+        <DialogContent>
+          {courseEdit && (
+            <form className="space-y-4" onSubmit={async (event) => {
+              event.preventDefault();
+              const updated = await updateCourse(courseEdit.id, {
+                title: courseEdit.title.trim(),
+                category: courseEdit.category.trim(),
+                instructor_email: courseEdit.instructorEmail.trim(),
+              });
+              if (updated) setCourseEdit(null);
+            }}>
+              <DialogHeader>
+                <DialogTitle>Editar curso</DialogTitle>
+                <DialogDescription>Actualiza el título, la categoría o el docente responsable.</DialogDescription>
+              </DialogHeader>
+              <div className="space-y-2">
+                <Label htmlFor="course-edit-title">Título</Label>
+                <Input id="course-edit-title" value={courseEdit.title} required
+                  onChange={(event) => setCourseEdit({ ...courseEdit, title: event.target.value })} />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="course-edit-category">Categoría</Label>
+                <Input id="course-edit-category" value={courseEdit.category} required
+                  onChange={(event) => setCourseEdit({ ...courseEdit, category: event.target.value })} />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="course-edit-instructor">Correo del nuevo docente (opcional)</Label>
+                <Input id="course-edit-instructor" type="email" value={courseEdit.instructorEmail}
+                  onChange={(event) => setCourseEdit({ ...courseEdit, instructorEmail: event.target.value })} />
+                <p className="text-sm text-muted-foreground">Docente actual: {courseEdit.instructor}</p>
+              </div>
+              {courseError && <p role="alert" className="text-sm text-destructive">{courseError}</p>}
+              <DialogFooter>
+                <Button type="submit" disabled={pendingCourseId !== null || !courseEdit.title.trim() || !courseEdit.category.trim()}>
+                  {pendingCourseId === null ? "Guardar cambios" : "Guardando…"}
+                </Button>
+              </DialogFooter>
+            </form>
+          )}
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent>

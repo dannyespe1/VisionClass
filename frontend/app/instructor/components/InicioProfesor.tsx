@@ -117,7 +117,7 @@ export function InicioProfesor({ onTabChange }: InicioProfesorProps) {
       setError(null);
       try {
         const [data, enrollmentData, moduleData, lessonData, materialData] = await Promise.all([
-          apiFetch<CourseApi[]>("/api/courses/", {}, token),
+          apiFetch<CourseApi[]>("/api/courses/?include_archived=true", {}, token),
           apiFetch<EnrollmentApi[]>("/api/enrollments/", {}, token),
           apiFetch<CourseModuleApi[]>("/api/course-modules/", {}, token),
           apiFetch<CourseLessonApi[]>("/api/course-lessons/", {}, token),
@@ -326,14 +326,14 @@ export function InicioProfesor({ onTabChange }: InicioProfesorProps) {
                             course.is_active ? "bg-success/10 text-success" : "bg-muted text-muted-foreground"
                           }`}
                         >
-                          {course.is_active ? "Activo" : "Inactivo"}
+                          {course.is_active ? "Activo" : "Archivado"}
                         </span>
                       </div>
                       <p className="text-sm text-muted-foreground">{course.category || "Curso"}</p>
                     </div>
                     <div className="flex items-center gap-2">
                       <span className="text-sm text-muted-foreground">
-                        {course.is_active ? "Desactivar" : "Activar"}
+                        {course.is_active ? "Archivar" : "Restaurar"}
                       </span>
                       <Switch
                         checked={!!course.is_active}

@@ -1,12 +1,12 @@
 from django.contrib.auth import get_user_model
 from django.conf import settings
-from django.db import IntegrityError, models
+from django.db import IntegrityError, models, transaction
 from django.db.models import Q
 from django.db.models.functions import TruncMonth
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from rest_framework import viewsets, permissions, mixins, serializers, status
-from rest_framework.exceptions import APIException, PermissionDenied
+from rest_framework.exceptions import APIException, AuthenticationFailed, PermissionDenied
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.decorators import action
@@ -173,6 +173,8 @@ def _validate_course_session(request, session, action):
         _deny_identity(request, action, "role_not_student", "session", session.id)
     if session.student_id != user.id:
         _deny_identity(request, action, "session_owner_mismatch", "session", session.id)
+    if not session.course.is_active:
+        _deny_identity(request, action, "archived_course", "session", session.id)
     active_enrollment = Enrollment.objects.filter(
         user=user,
         course=session.course,
@@ -405,24 +407,23 @@ class GoogleLogin(SocialLoginView):
 
     def post(self, request, *args, **kwargs):
         try:
-            logger.info(f"🔄 GoogleLogin POST - data: {request.data.keys()}")
             serializer = self.get_serializer(data=request.data)
             serializer.is_valid(raise_exception=True)
             user = serializer.validated_data.get("user")
-            if not user:
-                logger.error("❌ No se pudo resolver el usuario desde OAuth")
-                return Response({"detail": "No se pudo resolver el usuario."}, status=status.HTTP_400_BAD_REQUEST)
-            logger.info(f"✅ Usuario OAuth autenticado: {user.email}")
+            if not user or not user.is_active:
+                raise AuthenticationFailed("No se pudo iniciar sesión con Google.")
             refresh = RefreshToken.for_user(user)
             return Response(
                 {"access": str(refresh.access_token), "refresh": str(refresh)},
                 status=status.HTTP_200_OK,
             )
-        except Exception as e:
-            logger.error(f"❌ Error en GoogleLogin: {str(e)}", exc_info=True)
+        except AuthenticationFailed:
+            raise
+        except Exception as exc:
+            logger.warning("Error en el acceso con Google (%s)", type(exc).__name__)
             return Response(
-                {"detail": f"Error de autenticación: {str(e)}"}, 
-                status=status.HTTP_400_BAD_REQUEST
+                {"detail": "No se pudo iniciar sesión con Google."},
+                status=status.HTTP_400_BAD_REQUEST,
             )
 
 
@@ -817,9 +818,31 @@ class CourseViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         queryset = Course.objects.all()
-        if self.request.user.role == User.ROLE_ADMIN:
+        user = self.request.user
+        editing = self.action in {"update", "partial_update", "destroy"}
+        if editing:
+            queryset = queryset.select_for_update()
+        if user.role == User.ROLE_ADMIN:
             return queryset
+        if editing:
+            if user.role == User.ROLE_TEACHER:
+                return queryset.filter(owner=user)
+            return queryset.none()
+        if user.role == User.ROLE_TEACHER and self.request.query_params.get("include_archived") == "true":
+            return queryset.filter(owner=user)
         return queryset.filter(is_active=True)
+
+    @transaction.atomic
+    def update(self, request, *args, **kwargs):
+        return super().update(request, *args, **kwargs)
+
+    @transaction.atomic
+    def destroy(self, request, *args, **kwargs):
+        return super().destroy(request, *args, **kwargs)
+
+    def perform_destroy(self, instance):
+        instance.is_active = False
+        instance.save(update_fields=["is_active"])
 
     def perform_create(self, serializer):
         user = self.request.user
@@ -2234,6 +2257,8 @@ class AdminCourseViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         queryset = super().get_queryset()
+        if self.action in {"update", "partial_update", "destroy"}:
+            queryset = queryset.select_for_update()
         search = self.request.query_params.get("search", "").strip()
         if search:
             queryset = queryset.filter(
@@ -2245,34 +2270,17 @@ class AdminCourseViewSet(viewsets.ModelViewSet):
             )
         return queryset
 
-    def _resolve_instructor(self):
-        instructor_id = self.request.data.get("instructor_id")
-        instructor_email = self.request.data.get("instructor_email")
-        if instructor_id:
-            try:
-                return UserModel.objects.get(id=instructor_id)
-            except UserModel.DoesNotExist:
-                return None
-        if instructor_email:
-            try:
-                return UserModel.objects.get(email__iexact=instructor_email)
-            except UserModel.DoesNotExist:
-                return None
-        return None
+    @transaction.atomic
+    def update(self, request, *args, **kwargs):
+        return super().update(request, *args, **kwargs)
 
-    def perform_create(self, serializer):
-        owner = self._resolve_instructor()
-        if owner:
-            serializer.save(owner=owner)
-        else:
-            serializer.save()
+    @transaction.atomic
+    def destroy(self, request, *args, **kwargs):
+        return super().destroy(request, *args, **kwargs)
 
-    def perform_update(self, serializer):
-        owner = self._resolve_instructor()
-        if owner:
-            serializer.save(owner=owner)
-        else:
-            serializer.save()
+    def perform_destroy(self, instance):
+        instance.is_active = False
+        instance.save(update_fields=["is_active"])
 
 
 class AdminOverviewView(APIView):

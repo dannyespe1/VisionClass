@@ -1,7 +1,8 @@
 from django.contrib.auth import get_user_model
 from django.conf import settings
 from rest_framework import serializers
-from django.http import HttpRequest, HttpResponseBadRequest
+from rest_framework.exceptions import AuthenticationFailed
+from django.http import HttpRequest
 from django.urls import NoReverseMatch, reverse
 from django.contrib.auth import get_user_model as get_auth_user_model
 from django.db import IntegrityError, transaction
@@ -111,7 +112,7 @@ class GoogleSocialLoginSerializer(SocialLoginSerializer):
                 token = client.get_access_token(code)
                 logger.info(f"✅ Token obtenido exitosamente")
             except OAuth2Error as ex:
-                logger.error(f"❌ Error intercambiando code: {str(ex)}", exc_info=True)
+                logger.warning("No se pudo intercambiar el código de Google (%s)", type(ex).__name__)
                 raise serializers.ValidationError(
                     'Failed to exchange code for access token'
                 ) from ex
@@ -136,23 +137,22 @@ class GoogleSocialLoginSerializer(SocialLoginSerializer):
             else:
                 login = self.get_social_login(adapter, app, social_token, token)
             ret = complete_social_login(request, login)
-            logger.info(f"✅ Social login completado para: {login.account.user.email if login.account.user else 'nuevo usuario'}")
+
         except HTTPError as e:
-            logger.error(f"❌ HTTPError en social login: {str(e)}", exc_info=True)
+            logger.warning("Falló la verificación de Google (%s)", type(e).__name__)
             raise serializers.ValidationError('Incorrect value')
 
-        if isinstance(ret, HttpResponseBadRequest):
-            logger.error(f"❌ Bad request response: {ret.content}")
-            raise serializers.ValidationError(ret.content)
+        if getattr(ret, "status_code", 200) >= 400:
+            raise AuthenticationFailed("Usa una cuenta de Google con el correo vigente en AtenDynex.")
 
         if not login.is_existing:
             logger.info(f"🔄 Nuevo usuario social, creando...")
             if allauth_account_settings.UNIQUE_EMAIL:
-                existing_user = AuthUser.objects.filter(
-                    email=login.user.email,
-                ).first()
-                if existing_user:
-                    logger.info(f"✅ Usuario existente encontrado, vinculando: {existing_user.email}")
+                matching_users = list(AuthUser.objects.filter(email__iexact=login.user.email)[:2])
+                if len(matching_users) > 1 or (matching_users and not matching_users[0].is_active):
+                    raise AuthenticationFailed("No se pudo iniciar sesión con Google.")
+                if matching_users:
+                    existing_user = matching_users[0]
                     # Vincula la cuenta social con el usuario existente.
                     login.user = existing_user
                     login.save(request, connect=True)
@@ -162,16 +162,13 @@ class GoogleSocialLoginSerializer(SocialLoginSerializer):
             login.lookup()
             try:
                 login.save(request, connect=True)
-                logger.info(f"✅ Nuevo usuario OAuth creado: {login.user.email}")
+
             except IntegrityError as ex:
                 logger.error(f"❌ IntegrityError al crear usuario: {str(ex)}", exc_info=True)
                 raise serializers.ValidationError(
                     'User is already registered with this e-mail address.'
                 ) from ex
             self.post_signup(login, attrs)
-        else:
-            logger.info(f"✅ Usuario existente autenticado: {login.account.user.email}")
-
         attrs['user'] = login.account.user
 
         return attrs
@@ -380,6 +377,10 @@ class EnrollmentSerializer(serializers.ModelSerializer):
         fields = ['id', 'user', 'course', 'course_id', 'status', 'enrollment_data', 'created_at']
         read_only_fields = ['id', 'user', 'course', 'created_at']
 
+    def validate_course_id(self, course):
+        if not course.is_active and (self.instance is None or self.instance.course_id != course.pk):
+            raise serializers.ValidationError('Este curso está archivado.')
+        return course
 
     @transaction.atomic
     def update(self, instance, validated_data):
@@ -609,12 +610,12 @@ class AdminUserSerializer(serializers.ModelSerializer):
 
 
 class AdminCourseSerializer(serializers.ModelSerializer):
-    instructor = serializers.SerializerMethodField(read_only=True)
-    students = serializers.SerializerMethodField(read_only=True)
-    status = serializers.SerializerMethodField(read_only=True)
+    instructor = serializers.SerializerMethodField()
+    students = serializers.SerializerMethodField()
+    status = serializers.ChoiceField(choices=("active", "inactive"), required=False)
     instructor_email = serializers.EmailField(write_only=True, required=False, allow_blank=True)
     instructor_id = serializers.PrimaryKeyRelatedField(
-        queryset=User.objects.all(),
+        queryset=User.objects.filter(role=User.ROLE_TEACHER),
         source="owner",
         write_only=True,
         required=False,
@@ -622,54 +623,34 @@ class AdminCourseSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Course
-        fields = [
-            'id',
-            'title',
-            'category',
-            'instructor',
-            'instructor_email',
-            'instructor_id',
-            'students',
-            'status',
-        ]
-        read_only_fields = ['id', 'instructor', 'students', 'status']
+        fields = ['id', 'title', 'category', 'instructor', 'instructor_email', 'instructor_id', 'students', 'status']
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        data["status"] = "active" if instance.is_active else "inactive"
+        return data
 
     def get_instructor(self, obj):
         name = f"{obj.owner.first_name} {obj.owner.last_name}".strip()
         return name or obj.owner.username or obj.owner.email or ""
 
     def get_students(self, obj):
-        return obj.enrollments.filter(course__is_active=True).count()
+        return obj.enrollments.count()
 
-    def get_status(self, obj):
-        return "active" if obj.is_active else "inactive"
-
-    def _apply_status(self, instance, status_value):
-        if not status_value:
-            return
-        instance.is_active = status_value.lower() == "active"
+    def validate(self, attrs):
+        email = attrs.pop("instructor_email", "")
+        if email and "owner" not in attrs:
+            try:
+                attrs["owner"] = User.objects.get(email__iexact=email, role=User.ROLE_TEACHER)
+            except (User.DoesNotExist, User.MultipleObjectsReturned):
+                raise serializers.ValidationError({"instructor_email": "Selecciona un correo de docente válido."})
+        if "status" in attrs:
+            attrs["is_active"] = attrs.pop("status") == "active"
+        return attrs
 
     def create(self, validated_data):
-        status_value = self.initial_data.get("status")
-        validated_data.pop("instructor_email", None)
-        if not validated_data.get("owner"):
-            request = self.context.get("request")
-            if request and request.user:
-                validated_data["owner"] = request.user
-        instance = super().create(validated_data)
-        if status_value:
-            self._apply_status(instance, status_value)
-            instance.save(update_fields=["is_active"])
-        return instance
-
-    def update(self, instance, validated_data):
-        status_value = self.initial_data.get("status")
-        validated_data.pop("instructor_email", None)
-        instance = super().update(instance, validated_data)
-        if status_value:
-            self._apply_status(instance, status_value)
-            instance.save(update_fields=["is_active"])
-        return instance
+        validated_data.setdefault("owner", self.context["request"].user)
+        return super().create(validated_data)
 
 
 class ResearchAccessRequestSerializer(serializers.ModelSerializer):

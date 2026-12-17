@@ -119,6 +119,8 @@ export function MaterialesSection() {
   const [selectedCourseId, setSelectedCourseId] = useState("all");
   const [selectedType, setSelectedType] = useState<MaterialType | "all">("all");
   const [manageCourseId, setManageCourseId] = useState("");
+  const [archivedCourses, setArchivedCourses] = useState<CourseApi[]>([]);
+  const [updatingCourse, setUpdatingCourse] = useState(false);
   const [youtubePreview, setYoutubePreview] = useState("");
   const [status, setStatus] = useState("");
   const [aiLoading, setAiLoading] = useState(false);
@@ -190,13 +192,15 @@ export function MaterialesSection() {
     if (!token) return;
     try {
       const [coursesData, modulesData, lessonsData, materialsData] = await Promise.all([
-        apiFetch<CourseApi[]>("/api/courses/", {}, token),
+        apiFetch<CourseApi[]>("/api/courses/?include_archived=true", {}, token),
         apiFetch<CourseModuleApi[]>("/api/course-modules/", {}, token),
         apiFetch<CourseLessonApi[]>("/api/course-lessons/", {}, token),
         apiFetch<CourseMaterialApi[]>("/api/course-materials/", {}, token),
       ]);
 
-      const filteredCourses = coursesData || [];
+      const managedCourses = coursesData || [];
+      const filteredCourses = managedCourses.filter((course) => course.is_active);
+      setArchivedCourses(managedCourses.filter((course) => !course.is_active));
 
       const mappedModules: CourseModule[] = (modulesData || [])
         .filter((m) => Boolean(m.course))
@@ -243,12 +247,14 @@ export function MaterialesSection() {
       setCourseLessons(mappedLessons);
       setMaterials(mappedMaterials);
 
-      if (filteredCourses.length) {
-        const firstCourseId = String(filteredCourses[0].id);
-        setFormData((previous) => previous.courseId ? previous : { ...previous, courseId: firstCourseId });
-        setAiTargetCourseId((previous) => previous || firstCourseId);
-        setManageCourseId((previous) => previous || firstCourseId);
-      }
+      const firstCourseId = filteredCourses[0] ? String(filteredCourses[0].id) : "";
+      const isActiveCourse = (id: string) => filteredCourses.some((course) => String(course.id) === id);
+      setFormData((previous) => isActiveCourse(previous.courseId) ? previous : {
+        ...previous, courseId: firstCourseId, moduleId: "", lessonId: "",
+      });
+      setAiTargetCourseId((previous) => isActiveCourse(previous) ? previous : firstCourseId);
+      setManageCourseId((previous) => isActiveCourse(previous) ? previous : firstCourseId);
+      setSelectedCourseId((previous) => isActiveCourse(previous) ? previous : "all");
     } catch (err) {
       console.error(err);
     }
@@ -687,15 +693,20 @@ export function MaterialesSection() {
     }
   };
 
-  const handleDeleteCourse = async (courseId: number) => {
-    if (!token) return;
+  const setCourseArchived = async (courseId: number, archived: boolean) => {
+    if (!token || updatingCourse) return;
+    setUpdatingCourse(true);
     try {
-      await apiFetch(`/api/courses/${courseId}/`, { method: "DELETE" }, token);
-      setStatus("Curso eliminado");
+      await apiFetch(`/api/courses/${courseId}/`, {
+        method: "PATCH",
+        body: JSON.stringify({ is_active: !archived }),
+      }, token);
       await refreshData();
-    } catch (err) {
-      console.error(err);
-      setStatus("Error eliminando curso");
+      setStatus(archived ? "Curso archivado" : "Curso restaurado");
+    } catch {
+      setStatus(archived ? "No se pudo archivar el curso" : "No se pudo restaurar el curso");
+    } finally {
+      setUpdatingCourse(false);
     }
   };
 
@@ -936,7 +947,7 @@ export function MaterialesSection() {
         <div>
           <h3 className="text-lg font-semibold text-foreground">Materiales</h3>
           <p className="text-sm text-muted-foreground">Crea cursos, organiza módulos y sube recursos.</p>
-          {status && <p className="text-xs text-muted-foreground mt-1">{status}</p>}
+          {status && <p role="status" className="text-xs text-muted-foreground mt-1">{status}</p>}
         </div>
         <Button onClick={openNewMaterial}>
           <Plus className="w-4 h-4 mr-2" />
@@ -1069,17 +1080,34 @@ export function MaterialesSection() {
           </div>
           <div className="flex items-end gap-2">
             <Button
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              variant="outline"
+              disabled={!manageCourseId || updatingCourse}
               onClick={() => {
-                if (!manageCourseId) return;
-                if (!window.confirm("¿Seguro que deseas eliminar este curso?")) return;
-                handleDeleteCourse(Number(manageCourseId));
+                if (!window.confirm("El curso se ocultará para los estudiantes. Podrás restaurarlo conservando el contenido y las matrículas.")) return;
+                void setCourseArchived(Number(manageCourseId), true);
               }}
             >
-              Eliminar curso
+              Archivar curso
             </Button>
           </div>
         </div>
+
+        {archivedCourses.length > 0 && (
+          <div className="rounded-lg border border-border px-4 py-3">
+            <h4 className="text-sm font-semibold">Cursos archivados</h4>
+            <ul className="mt-2 divide-y divide-border">
+              {archivedCourses.map((course) => (
+                <li key={course.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+                  <span>{course.title}</span>
+                  <Button type="button" variant="outline" size="sm" disabled={updatingCourse}
+                    onClick={() => void setCourseArchived(course.id, false)}>
+                    Restaurar
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         {manageCourseId && (
           <div className="flex items-center justify-between rounded-lg border border-border bg-muted px-4 py-3">
